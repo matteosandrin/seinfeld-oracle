@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+# Search index of dialogue lines.
+# Build:  .venv/bin/python search.py --build
+# Search: .venv/bin/python search.py "Should I quit my job?"
+# A line is a good answer if it or the line before it (its setup) matches the question.
+
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).parent
+LINES = ROOT / "data" / "lines"
+INDEX = ROOT / "data" / "index"
+MODEL = "sentence-transformers/all-mpnet-base-v2"
+MIN_COVERAGE = 0.5
+MAX_CLIP = 15.0  # seconds. Longer lines are monologues.
+MAX_GAP = 10.0  # seconds. A longer silence before a line is a new scene.
+
+_model = None
+
+
+def embed(texts):
+    # Return unit vectors, so a dot product is the cosine similarity.
+    global _model
+    if _model is None:
+        from sentence_transformers import SentenceTransformer
+        _model = SentenceTransformer(MODEL)
+    return _model.encode(texts, normalize_embeddings=True, batch_size=64).astype(np.float32)
+
+
+def entries():
+    # All script lines in order. "prev" is the index of the setup line, or -1.
+    # "playable" lines have a good clip. Other lines are used only as setups.
+    out = []
+    for path in sorted(LINES.glob("*.jsonl")):
+        last_end = None  # end time of the last timed line
+        first = len(out)
+        for r in map(json.loads, path.read_text().splitlines()):
+            timed = r["start"] is not None
+            same_scene = timed and last_end is not None and r["start"] - last_end <= MAX_GAP
+            out.append({
+                "episode": r["episode"], "line": r["line"], "speaker": r["speaker"],
+                "text": r["text"], "clip_start": r["clip_start"], "clip_end": r["clip_end"],
+                "prev": len(out) - 1 if same_scene and len(out) > first else -1,
+                "playable": timed and r["coverage"] >= MIN_COVERAGE
+                            and r["clip_end"] - r["clip_start"] <= MAX_CLIP,
+            })
+            if timed:
+                last_end = r["end"]
+    return out
+
+
+def build():
+    items = entries()
+    if not items:
+        sys.exit("No lines found. Run pipeline.py first.")
+    INDEX.mkdir(parents=True, exist_ok=True)
+    np.save(INDEX / "vectors.npy", embed([e["text"] for e in items]))
+    with (INDEX / "entries.jsonl").open("w") as f:
+        for e in items:
+            f.write(json.dumps(e) + "\n")
+    print(f"Indexed {len(items)} lines, {sum(e['playable'] for e in items)} playable, "
+          f"from {len(list(LINES.glob('*.jsonl')))} episodes -> {INDEX.relative_to(ROOT)}")
+
+
+def load():
+    items = [json.loads(x) for x in (INDEX / "entries.jsonl").read_text().splitlines()]
+    return items, np.load(INDEX / "vectors.npy")
+
+
+def search(question, index, k=10):
+    # Score of a line: the better match of the question to the line or to its setup.
+    items, vectors = index
+    prev = np.array([e["prev"] for e in items])
+    playable = np.array([e["playable"] for e in items])
+    sim = vectors @ embed([question])[0]
+    setup_sim = np.where(prev >= 0, sim[prev], -1.0)
+    score = np.where(playable, np.maximum(sim, setup_sim), -1.0)
+    out = []
+    for i in np.argsort(-score)[:k]:
+        e = items[i]
+        setup = items[e["prev"]] if e["prev"] >= 0 else None
+        out.append({
+            "episode": e["episode"], "line": e["line"], "speaker": e["speaker"], "text": e["text"],
+            "clip_start": e["clip_start"], "clip_end": e["clip_end"],
+            "setup_speaker": setup and setup["speaker"], "setup": setup and setup["text"],
+            "score": round(float(score[i]), 3),
+            "line_score": round(float(sim[i]), 3), "setup_score": round(float(setup_sim[i]), 3),
+        })
+    return out
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit('Usage: search.py --build | search.py "question"')
+    if sys.argv[1] == "--build":
+        build()
+    else:
+        for hit in search(sys.argv[1], load()):
+            via = "setup" if hit["setup_score"] >= hit["line_score"] else "line"
+            print(f"{hit['score']:.3f} {via:5s} {hit['episode']} line {hit['line']} "
+                  f"[{hit['clip_start']}-{hit['clip_end']}]")
+            if hit["setup"]:
+                print(f"      {hit['setup_speaker']}: {hit['setup']}")
+            print(f"   -> {hit['speaker']}: {hit['text']}")

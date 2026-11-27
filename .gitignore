@@ -1,0 +1,19 @@
+# Video files (large, copyrighted)
+episodes/
+*.mkv
+*.mp4
+
+# Generated data: scripts, transcripts, lines, clips, indexes
+data/
+
+# Secrets
+.env
+.env.*
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# macOS
+.DS_Store
