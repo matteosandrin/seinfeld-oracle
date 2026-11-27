@@ -8,9 +8,12 @@ import difflib
 import html
 import json
 import re
+import subprocess
 import sys
 import urllib.request
 from pathlib import Path
+
+import numpy as np
 
 SITE = "https://www.seinfeldscripts.com/"
 MODEL = "mlx-community/whisper-large-v3-turbo"
@@ -19,6 +22,10 @@ VIDEOS = Path(__file__).parent / "episodes"
 MAX_PAUSE = 1.0  # seconds
 # Clip room before and after a line, and the gap kept to adjacent speech.
 LEAD, TAIL, GUARD = 0.25, 1.5, 0.05  # seconds
+# Whisper word ends are early. When the next speech starts less than NEAR after the line,
+# the clip ends at the quietest point from MIN_TAIL after the line to SNAP after it starts.
+MIN_TAIL, SNAP, NEAR = 0.1, 0.3, 0.3  # seconds
+FRAME = 0.01  # seconds for each loudness value
 
 # Labels that look like a speaker but are script header fields.
 HEADER = re.compile(r"(?i)\b(by|date|pc|cast|stars|regulars|episode|scene|note)\b")
@@ -109,6 +116,31 @@ def transcribe(video, cache):
     return words
 
 
+def loudness(video, cache):
+    # Return the RMS level of the audio for each FRAME. Cache it.
+    if cache.exists():
+        return np.load(cache)
+    rate = 16000
+    raw = subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", str(video), "-map", "0:a:0", "-ac", "1",
+         "-ar", str(rate), "-f", "s16le", "-"], capture_output=True, check=True).stdout
+    hop = int(rate * FRAME)
+    a = np.frombuffer(raw, np.int16).astype(np.float32) / 32768
+    n = len(a) // hop
+    rms = np.sqrt((a[:n * hop].reshape(n, hop) ** 2).mean(axis=1))
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    np.save(cache, rms)
+    return rms
+
+
+def quietest(rms, lo, hi):
+    # Time of the quietest frame from lo to hi. On a tie, the earliest frame.
+    a, b = int(round(lo / FRAME)), int(round(hi / FRAME))
+    if b <= a or a >= len(rms):
+        return lo
+    return (a + int(np.argmin(rms[a:b + 1]))) * FRAME
+
+
 # ---------- Alignment ----------
 
 def tokens(text):
@@ -117,7 +149,7 @@ def tokens(text):
     return [w.replace("'", "") for w in re.findall(r"[a-z0-9']+", text) if w.strip("'")]
 
 
-def align(lines, words):
+def align(lines, words, rms):
     # Flat token lists. owner/widx point back to the line and the ASR word.
     a, owner = [], []
     for i, line in enumerate(lines):
@@ -171,7 +203,15 @@ def align(lines, words):
             before = words[w0 - 1]["end"] + GUARD if w0 else 0.0
             after = words[w1 + 1]["start"] - GUARD if w1 + 1 < len(words) else rec["end"] + TAIL
             rec["clip_start"] = round(min(rec["start"], max(rec["start"] - LEAD, before)), 2)
-            rec["clip_end"] = round(max(rec["end"], min(rec["end"] + TAIL, after)), 2)
+            if after - rec["end"] >= NEAR:
+                rec["clip_end"] = round(min(rec["end"] + TAIL, after), 2)
+            else:
+                # The next speech is near. Its words can also overlap this line.
+                nxt_w = words[w1 + 1]
+                hi = min(nxt_w["start"] + SNAP, nxt_w["end"], rec["end"] + TAIL)
+                # Do not go before the old end: a soft "s" can look like a pause.
+                lo = max(rec["end"] + MIN_TAIL, after)
+                rec["clip_end"] = round(quietest(rms, lo, max(lo, hi)), 2)
             floor = j1
         out.append(rec)
         s = e
@@ -187,7 +227,8 @@ def process(video):
     page = fetch(url, DATA / "scripts" / f"{ep}.html")
     lines = parse_script(page)
     words = transcribe(video, DATA / "asr" / f"{ep}.json")
-    timed, stats = align(lines, words)
+    rms = loudness(video, DATA / "loudness" / f"{ep}.npy")
+    timed, stats = align(lines, words, rms)
 
     out = DATA / "lines" / f"{ep}.jsonl"
     out.parent.mkdir(parents=True, exist_ok=True)

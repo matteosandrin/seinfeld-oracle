@@ -11,15 +11,18 @@ from pathlib import Path
 import pipeline
 
 ROOT = Path(__file__).parent
+FADE = 0.06  # seconds of audio fade-out at the clip end
 
 
 def cut(video, start, end, out):
     # -ss before -i with a re-encode gives a frame-accurate cut.
     out.parent.mkdir(parents=True, exist_ok=True)
+    fade = min(FADE, (end - start) / 2)
     subprocess.run(
         ["ffmpeg", "-v", "error", "-y", "-ss", f"{start:.2f}", "-i", str(video),
          "-t", f"{end - start:.2f}", "-map", "0:v:0", "-map", "0:a:0",
-         "-vf", "scale=-2:480", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+         "-vf", "scale=-2:480", "-af", f"afade=t=out:st={end - start - fade:.3f}:d={fade:.3f}",
+         "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
          "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", str(out)],
         check=True)
 
