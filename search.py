@@ -5,6 +5,7 @@
 # A line is a good answer if it or the line before it (its setup) matches the question.
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -26,7 +27,9 @@ def embed(texts):
     global _model
     if _model is None:
         from sentence_transformers import SentenceTransformer
-        _model = SentenceTransformer(MODEL)
+        # Use the model from the local cache. Do not call the Hugging Face Hub.
+        # For the first download on a new machine, run with HF_DOWNLOAD=1.
+        _model = SentenceTransformer(MODEL, local_files_only=not os.environ.get("HF_DOWNLOAD"))
     return _model.encode(texts, normalize_embeddings=True, batch_size=64).astype(np.float32)
 
 
@@ -78,18 +81,21 @@ def search(question, index, k=10):
     sim = vectors @ embed([question])[0]
     setup_sim = np.where(prev >= 0, sim[prev], -1.0)
     score = np.where(playable, np.maximum(sim, setup_sim), -1.0)
-    out = []
-    for i in np.argsort(-score)[:k]:
-        e = items[i]
-        setup = items[e["prev"]] if e["prev"] >= 0 else None
-        out.append({
-            "episode": e["episode"], "line": e["line"], "speaker": e["speaker"], "text": e["text"],
-            "clip_start": e["clip_start"], "clip_end": e["clip_end"],
-            "setup_speaker": setup and setup["speaker"], "setup": setup and setup["text"],
-            "score": round(float(score[i]), 3),
-            "line_score": round(float(sim[i]), 3), "setup_score": round(float(setup_sim[i]), 3),
-        })
-    return out
+    return [hit(items, i, score=round(float(score[i]), 3), line_score=round(float(sim[i]), 3),
+                setup_score=round(float(setup_sim[i]), 3))
+            for i in np.argsort(-score)[:k]]
+
+
+def hit(items, i, **extra):
+    # One search result: line i of entries() with its setup line and extra fields.
+    e = items[i]
+    setup = items[e["prev"]] if e["prev"] >= 0 else None
+    return {
+        "episode": e["episode"], "line": e["line"], "speaker": e["speaker"], "text": e["text"],
+        "clip_start": e["clip_start"], "clip_end": e["clip_end"],
+        "setup_speaker": setup and setup["speaker"], "setup": setup and setup["text"],
+        **extra,
+    }
 
 
 if __name__ == "__main__":
