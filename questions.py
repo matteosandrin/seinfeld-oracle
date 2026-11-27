@@ -121,14 +121,8 @@ def search(question, index, k=10):
         if key in seen:
             continue
         seen.add(key)
-        e = lines[where[key]]
-        setup = lines[e["prev"]] if e["prev"] >= 0 else None
-        out.append({
-            "episode": e["episode"], "line": e["line"], "speaker": e["speaker"], "text": e["text"],
-            "clip_start": e["clip_start"], "clip_end": e["clip_end"],
-            "setup_speaker": setup and setup["speaker"], "setup": setup and setup["text"],
-            "score": round(float(sim[i]), 3), "matched": items[i]["question"],
-        })
+        out.append(line_search.hit(lines, where[key], score=round(float(sim[i]), 3),
+                                   matched=items[i]["question"]))
         if len(out) == k:
             break
     return out

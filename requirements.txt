@@ -1,2 +1,3 @@
 mlx-whisper
 sentence-transformers
+mlx-lm
