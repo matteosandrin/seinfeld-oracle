@@ -36,6 +36,14 @@ TEMP = 0.5  # default for search(temp=)
 _lm = None
 
 
+def set_frame(frame):
+    # Replace FRAME for this process. The next load() scores the lines again.
+    global FRAME, PROMPT, NEUTRAL
+    FRAME = frame.strip() + "\n\n"
+    PROMPT = FRAME + "A: {question}\nB:"
+    NEUTRAL = FRAME + "B:"
+
+
 def lm():
     global _lm
     if _lm is None:

@@ -1,0 +1,117 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Seinfeld 8 ball</title>
+<form id="f">
+  <p><input name="question" size="60" placeholder="Should I quit my job?" required autofocus>
+  <button>Ask</button></p>
+  <p>Mode:
+    <label><input type="radio" name="mode" value="line" checked> line search</label>
+    <label><input type="radio" name="mode" value="generated"> written questions</label>
+    <label><input type="radio" name="mode" value="lm"> local LM</label></p>
+  <p>Candidates: <input name="k" type="number" placeholder="30" min="1" style="width:4em"> (empty = default, LM: 40)
+    <label><input name="pick" type="checkbox" checked> Claude picks the best 3</label></p>
+  <fieldset id="lm"><legend>Local LM only</legend>
+    bold <input name="bold" type="number" step="0.1" placeholder="1.0" style="width:4em">
+    temp <input name="temp" type="number" step="0.1" placeholder="0.5" style="width:4em"><br>
+    frame (empty = FRAME in continuation.py; a change scores all lines again, slow):<br>
+    <textarea name="frame" rows="3" cols="80"></textarea>
+  </fieldset>
+</form>
+<p id="status"></p>
+<pre id="log" style="height:12em; overflow:auto; border:1px solid #999; padding:4px"></pre>
+<video id="v" controls autoplay width="640" hidden></video>
+<ol id="hits"></ol>
+<p>CLI equivalent:</p>
+<pre id="cli"></pre>
+<script>
+const f = document.getElementById("f"), status = document.getElementById("status");
+const v = document.getElementById("v"), list = document.getElementById("hits");
+const lmBox = document.getElementById("lm");
+const cli = document.getElementById("cli"), logBox = document.getElementById("log");
+// Single-quote for the shell. A ' becomes '\''.
+const sh = s => "'" + s.replace(/'/g, "'\\''") + "'";
+
+function syncCli() {
+  const m = f.mode.value, args = [".venv/bin/python ask.py"];
+  if (m === "generated") args.push("--generated");
+  if (m === "lm") {
+    args.push("--lm");
+    if (f.bold.value) args.push("--bold " + f.bold.value);
+    if (f.temp.value) args.push("--temp " + f.temp.value);
+    if (f.frame.value.trim()) args.push("--frame " + sh(f.frame.value.trim()));
+  }
+  if (f.k.value) args.push("--candidates " + f.k.value);
+  if (!f.pick.checked) args.push("--no-pick");
+  cli.textContent = args.join(" ") + " " + sh(f.question.value || "Should I quit my job?");
+}
+
+const syncMode = () => { lmBox.disabled = f.mode.value !== "lm"; syncCli(); };
+f.onchange = f.oninput = syncMode; syncMode();
+
+function log(line) {
+  // Stay at the bottom only if the user did not scroll up.
+  const atEnd = logBox.scrollTop + logBox.clientHeight >= logBox.scrollHeight - 5;
+  // A progress bar redraws its line with \r. Keep only the last state.
+  logBox.textContent += (line.split("\r").filter(Boolean).pop() || "") + "\n";
+  if (atEnd) logBox.scrollTop = logBox.scrollHeight;
+}
+
+async function post(path, body) {
+  // The reply has one JSON object on each line: log lines, then the result.
+  const r = await fetch(path, {method: "POST", body: JSON.stringify(body)});
+  const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buf = "", result;
+  for (;;) {
+    const {value, done} = await reader.read();
+    if (done) break;
+    const lines = (buf + value).split("\n");
+    buf = lines.pop();
+    for (const line of lines) {
+      const msg = JSON.parse(line);
+      if (msg.error) throw new Error(msg.error);
+      if ("log" in msg) log(msg.log); else result = msg;
+    }
+  }
+  return result;
+}
+
+async function play(hit) {
+  status.textContent = `cutting ${hit.episode} line ${hit.line}...`;
+  log(`cutting the clip ${hit.clip_start}-${hit.clip_end}s of ${hit.episode}`);
+  try {
+    v.src = (await post("/clip", hit)).url; v.hidden = false;
+    status.textContent = `${hit.episode} line ${hit.line}: ${hit.speaker}: ${hit.text}`;
+  } catch (e) { status.textContent = e.message; }
+}
+
+function note(h) {
+  if (h.matched) return `matched "${h.matched}"`;
+  if (h.kind) return h.kind;
+  return "via " + (h.setup_score >= h.line_score ? "setup" : "line");
+}
+
+f.onsubmit = async e => {
+  e.preventDefault();
+  const body = Object.fromEntries(new FormData(f));
+  body.pick = f.pick.checked;
+  if (body.mode !== "lm") ["bold", "temp", "frame"].forEach(k => delete body[k]);
+  // Clear the results of the last question.
+  status.textContent = "thinking..."; list.innerHTML = ""; logBox.textContent = "";
+  v.pause(); v.removeAttribute("src"); v.load(); v.hidden = true;
+  syncCli(); log("$ " + cli.textContent);
+  try {
+    const {hits, picks} = await post("/ask", body);
+    hits.forEach((h, i) => {
+      const li = document.createElement("li");
+      const rank = picks.indexOf(i);
+      li.innerHTML = (rank >= 0 ? `<b>[pick ${rank + 1}]</b> ` : "") +
+        (h.setup ? `<small>${h.setup_speaker}: ${h.setup}</small><br>` : "") +
+        `${h.speaker}: ${h.text} <small>(${h.score} ${note(h)}, ${h.episode} line ${h.line})</small> `;
+      const b = document.createElement("button");
+      b.textContent = "play"; b.onclick = () => play(h);
+      li.append(b); list.append(li);
+    });
+    if (picks.length) await play(hits[picks[0]]);
+  } catch (e) { status.textContent = e.message; log(e.message); }
+};
+</script>
