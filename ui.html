@@ -80,9 +80,12 @@ async function play(hit) {
   log(`cutting the clip ${hit.clip_start}-${hit.clip_end}s of ${hit.episode}`);
   try {
     v.src = (await post("/clip", hit)).url; v.hidden = false;
-    status.textContent = `${hit.episode} line ${hit.line}: ${hit.speaker}: ${hit.text}`;
+    status.innerHTML = `${hit.episode} line ${hit.line}:<br>${say(hit.lines)}`;
   } catch (e) { status.textContent = e.message; }
 }
+
+// The lines of a unit, one on each row.
+const say = lines => lines.map(x => `${x.speaker}: ${x.text}`).join("<br>");
 
 function note(h) {
   if (h.matched) return `matched "${h.matched}"`;
@@ -105,8 +108,8 @@ f.onsubmit = async e => {
       const li = document.createElement("li");
       const rank = picks.indexOf(i);
       li.innerHTML = (rank >= 0 ? `<b>[pick ${rank + 1}]</b> ` : "") +
-        (h.setup ? `<small>${h.setup_speaker}: ${h.setup}</small><br>` : "") +
-        `${h.speaker}: ${h.text} <small>(${h.score} ${note(h)}, ${h.episode} line ${h.line})</small> `;
+        (h.setup ? `<small>${say(h.setup)}</small><br>` : "") +
+        `${say(h.lines)} <small>(${h.score} ${note(h)}, ${h.episode} line ${h.line})</small> `;
       const b = document.createElement("button");
       b.textContent = "play"; b.onclick = () => play(h);
       li.append(b); list.append(li);

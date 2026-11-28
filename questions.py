@@ -31,8 +31,9 @@ To make this work, each usable line gets a set of questions that it is a funny a
 Later, a real question is matched against these questions by meaning. So the questions you \
 write decide when the line is played.
 
-You get one full episode, one numbered line in each row. For each line that can be played \
-alone as a funny answer, write 6 to 8 questions.
+You get one full episode, one numbered line in each row. A row with " / " in it has two \
+or more lines that are one thought. The clip plays all of them, so read that row as one line. \
+For each line that can be played alone as a funny answer, write 6 to 8 questions.
 
 The questions:
 - Write what real people ask a magic 8 ball: their job, money, love life, friends, family, \
@@ -70,7 +71,7 @@ def generate(ep):
     lines = [e for e in line_search.entries() if e["episode"] == ep]
     if not lines:
         sys.exit(f"No lines found for {ep}. Run pipeline.py first.")
-    rows = [f"{e['line']} {'' if e['playable'] else '[context] '}{e['speaker']}: {e['text']}"
+    rows = [f"{e['line']} {'' if e['playable'] else '[context] '}{line_search.script(e['lines'])}"
             for e in lines]
     reply = claude_cli.ask(SYSTEM, "<episode>\n" + "\n".join(rows) + "\n</episode>", SCHEMA,
                            effort="high")
@@ -86,7 +87,7 @@ def generate(ep):
             if item["line"] in playable and item["questions"]:
                 f.write(json.dumps({"episode": ep, **item}) + "\n")
                 kept += 1
-    print(f"{ep}: questions for {kept} of {len(playable)} playable lines -> {out.relative_to(ROOT)}")
+    print(f"{ep}: questions for {kept} of {len(playable)} playable units -> {out.relative_to(ROOT)}")
 
 
 def build():
@@ -110,18 +111,19 @@ def load():
 
 
 def search(question, index, k=10):
-    # Score of a line: its best match of a written question to the user question.
+    # Score of a unit: its best match of a written question to the user question.
     # The result has the same fields as search.search, plus the matched question.
     items, vectors, lines = index
-    where = {(e["episode"], e["line"]): n for n, e in enumerate(lines)}
+    # A question for a line is a question for the unit that has this line.
+    where = {(e["episode"], n): u for u, e in enumerate(lines) for n in line_search.line_numbers(e)}
     sim = vectors @ line_search.embed([question])[0]
     out, seen = [], set()
     for i in np.argsort(-sim):
-        key = (items[i]["episode"], items[i]["line"])
-        if key in seen:
+        unit = where[items[i]["episode"], items[i]["line"]]
+        if unit in seen:
             continue
-        seen.add(key)
-        out.append(line_search.hit(lines, where[key], score=round(float(sim[i]), 3),
+        seen.add(unit)
+        out.append(line_search.hit(lines, unit, score=round(float(sim[i]), 3),
                                    matched=items[i]["question"]))
         if len(out) == k:
             break

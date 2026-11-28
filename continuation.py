@@ -2,7 +2,7 @@
 # Experiment: a local language model ranks the lines by how well each one
 # continues the question. No embeddings and no written questions are used.
 # Build: .venv/bin/python continuation.py --build
-# The candidate lines are the lines that questions.py kept as good answers.
+# The candidates are the units with a line that questions.py kept as a good answer.
 
 import json
 import os
@@ -53,11 +53,12 @@ def lm():
 
 
 def pool():
-    # Indexes into search.entries() of the candidate lines.
+    # Indexes into search.entries() of the candidate units.
     lines = line_search.entries()
     kept = {(r["episode"], r["line"]) for path in sorted(questions.QUESTIONS.glob("*.jsonl"))
             for r in map(json.loads, path.read_text().splitlines())}
-    return lines, [i for i, e in enumerate(lines) if (e["episode"], e["line"]) in kept]
+    return lines, [i for i, e in enumerate(lines)
+                   if any((e["episode"], n) in kept for n in line_search.line_numbers(e))]
 
 
 def log_prob(prefix, texts):

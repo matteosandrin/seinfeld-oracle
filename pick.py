@@ -5,19 +5,21 @@
 import sys
 
 import claude_cli
+import search
 
 PICKS = 3
 TIMEOUT = 60  # seconds
 
 SYSTEM = """\
 You choose the answers for a Seinfeld "magic 8 ball". A person asks a question, \
-and the site plays one short clip of a line from the show as the answer. The person \
-hears only that line, with no other part of the scene.
+and the site plays one short clip from the show as the answer. The person \
+hears only that clip, with no other part of the scene.
 
-You get the question and a numbered list of candidate lines found by a search. Each \
-candidate shows the line said just before it in the show, when there is one, and then \
-the line that the clip plays. The line before is there only to help you understand \
-the candidate. It is not played.
+You get the question and a numbered list of candidate clips found by a search. Most \
+clips are one line. Some are a short exchange of lines that are one thought, and the \
+clip plays all of them. Each candidate shows what was said just before it in the show, \
+when there is something, and then the lines that the clip plays. The lines before are \
+there only to help you understand the candidate. They are not played.
 
 Choose the three candidates that work best as the answer, best first. The best answer \
 sounds like a direct reply to the question and is funny as a reply: for example \
@@ -41,8 +43,8 @@ SCHEMA = {
 def prompt(question, hits):
     rows = []
     for n, h in enumerate(hits, 1):
-        before = f"   line before: {h['setup_speaker']}: {h['setup']}\n" if h["setup"] else ""
-        rows.append(f"{n}.\n{before}   clip: {h['speaker']}: {h['text']}")
+        before = "   before: " + search.script(h["setup"], "\n   before: ") + "\n" if h["setup"] else ""
+        rows.append(f"{n}.\n{before}   clip: " + search.script(h["lines"], "\n   clip: "))
     return (f"<question>\n{question}\n</question>\n\n"
             "<candidates>\n" + "\n".join(rows) + "\n</candidates>")
 

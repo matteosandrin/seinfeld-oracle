@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 # Ask a question and get a clip from the show as the answer.
 # Usage: .venv/bin/python ask.py [--generated | --lm] [--candidates N] [--no-pick] "Should I quit my job?"
-# Default:     search the lines and their setups by meaning.
+# Default:     search the units and their setups by meaning. A unit is one line,
+#              or the lines of one thought (units.py).
+#              The answer clip plays all lines of the unit.
 # --generated: search the questions written by questions.py (experiment).
 # --lm:        a local language model ranks the lines as continuations (experiment).
 #              Tune it with --bold, --temp and --frame (default: FRAME in continuation.py).
@@ -15,6 +17,7 @@ import time
 
 import cut_clips
 import pick
+import search
 
 CANDIDATES = 30  # search hits given to the pick step (--lm: 40, from continuation.py)
 START = time.time()
@@ -64,15 +67,14 @@ def answer(question, mode="line", candidates=None, bold=None, temp=None, frame=N
         log(f"comparing the question with {len(index[0])} written questions")
         hits = questions.search(question, index, k=k)
     else:
-        import search
         log("mode: line search. Loading the index")
         index = load("line", search.load)
-        log(f"comparing the question with {len(index[0])} lines")
+        log(f"comparing the question with {len(index[0])} units")
         hits = search.search(question, index, k=k)
 
     log(f"{len(hits)} candidates:")
     for n, h in enumerate(hits, 1):
-        print(f"         {n:2d}. {h['speaker']}: {h['text'][:70]}  ({note(h)})", file=sys.stderr)
+        print(f"         {n:2d}. {search.script(h['lines'])[:70]}  ({note(h)})", file=sys.stderr)
 
     if pick_step:
         log("Claude is choosing the best three")
@@ -102,7 +104,7 @@ if __name__ == "__main__":
                         args.candidates, args.bold, args.temp, args.frame, not args.no_pick)
 
     for n, a in enumerate(answers, 1):
-        print(f"{n}. {a['speaker']}: {a['text']}  ({a['episode']} line {a['line']})")
+        print(f"{n}. {search.script(a['lines'])}  ({a['episode']} line {a['line']})")
     log(f"cutting the clip {answers[0]['clip_start']}-{answers[0]['clip_end']}s of {answers[0]['episode']}")
     out = cut_clips.cut_line(answers[0])
     log(f"opening {out.relative_to(cut_clips.ROOT)}")
