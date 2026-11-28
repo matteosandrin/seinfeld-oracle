@@ -40,7 +40,7 @@ def ask(req, send):
     lm = req.get("mode") == "lm"
     hits, answers = cli.answer(
         req["question"], req.get("mode", "line"), num("k", int),
-        num("bold", float), num("temp", float),
+        num("bold", float), num("temp", float), num("min_words", int),
         # Go back to the default frame when the field is empty.
         (req.get("frame") or DEFAULT_FRAME) if lm else None, req.get("pick", True))
     send({"hits": hits, "picks": [hits.index(a) for a in answers]})

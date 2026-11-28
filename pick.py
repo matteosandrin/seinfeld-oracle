@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-# Pick step: Claude chooses the best answers from the search hits.
-# pick(question, hits) returns a maximum of 3 hits, best first.
+# Pick step: Claude chooses the best answer from the search hits.
+# pick(question, hits) returns a list of PICKS hits, best first.
 
 import sys
 
 import claude_cli
 import search
 
-PICKS = 3
+PICKS = 1  # if you change this, also change the count in SYSTEM
 TIMEOUT = 60  # seconds
 
 SYSTEM = """\
@@ -21,16 +21,16 @@ clip plays all of them. Each candidate shows what was said just before it in the
 when there is something, and then the lines that the clip plays. The lines before are \
 there only to help you understand the candidate. They are not played.
 
-Choose the three candidates that work best as the answer, best first. The best answer \
+Choose the one candidate that works best as the answer. The best answer \
 sounds like a direct reply to the question and is funny as a reply: for example \
 deadpan, absurdly confident, dismissive, or much too specific. Short is good.
 
 A candidate is a bad answer if it only repeats or asks the question back, if it makes \
 sense only with knowledge of the scene, or if it is a fragment. A candidate that is \
 about the same subject as the question but does not work as a reply is also bad. If \
-few candidates are good, still return the three best.
+no candidate is good, still return the best one.
 
-Return only the candidate numbers."""
+Return only the number of that candidate, as a list with one item."""
 
 SCHEMA = {
     "type": "object",

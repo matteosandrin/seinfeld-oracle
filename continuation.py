@@ -32,6 +32,7 @@ NEUTRAL = FRAME + "B:"  # the same text with no question
 BATCH = 128
 BOLD = 1.0  # default for search(bold=)
 TEMP = 0.5  # default for search(temp=)
+MIN_WORDS = 1  # default for search(min_words=)
 
 _lm = None
 
@@ -113,12 +114,18 @@ def load():
     return lines, ids, np.load(INDEX / "neutral.npy")
 
 
-def search(question, index, k=40, bold=BOLD, temp=TEMP):
+def search(question, index, k=40, bold=BOLD, temp=TEMP, min_words=MIN_WORDS):
     # bold: 0 gives the most natural replies, which are safe and general.
     #       1 gives the lines that this question makes more probable than usual.
     #       Above 1 does not help: the same rare lines win for all questions.
     # temp: 0 gives the same ranking each time. Larger values mix in lines from lower ranks.
+    # min_words: ignore the units with fewer words. This does not score the lines again.
     lines, ids, neutral = index
+    if min_words > 1:
+        keep = [n for n, i in enumerate(ids) if len(lines[i]["text"].split()) >= min_words]
+        if not keep:
+            sys.exit(f"No candidate lines with {min_words} or more words.")
+        ids, neutral = [ids[n] for n in keep], neutral[keep]
     cond, length = log_prob(PROMPT.format(question=question), [lines[i]["text"] for i in ids])
     # Long lines have more tokens. Divide so that they are not always last or first.
     score = (cond - bold * neutral) / length ** (1 - min(bold, 1) / 2)
