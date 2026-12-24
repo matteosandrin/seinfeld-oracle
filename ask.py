@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 # Ask a question and get a clip from the show as the answer.
 # Usage: .venv/bin/python ask.py [--generated | --lm] [--candidates N] [--no-pick] "Should I quit my job?"
-# Default:     search the units and their setups by meaning. A unit is one line,
-#              or the lines of one thought (units.py).
-#              The answer clip plays all lines of the unit.
+# Default:     search the lines and their setups by meaning.
 # --generated: search the questions written by questions.py (experiment).
 # --lm:        a local language model ranks the lines as continuations (experiment).
 #              Tune it with --bold, --temp, --min-words and --frame
@@ -73,12 +71,12 @@ def answer(question, mode="line", candidates=None, bold=None, temp=None, min_wor
     else:
         log("mode: line search. Loading the index")
         index = load("line", search.load)
-        log(f"comparing the question with {len(index[0])} units")
+        log(f"comparing the question with {len(index[0])} lines")
         hits = search.search(question, index, k=k)
 
     log(f"{len(hits)} candidates:")
     for n, h in enumerate(hits, 1):
-        print(f"         {n:2d}. {search.script(h['lines'])[:70]}  ({note(h)})", file=sys.stderr)
+        print(f"         {n:2d}. {h['speaker']}: {h['text'][:70]}  ({note(h)})", file=sys.stderr)
 
     if pick_step:
         log("Claude is choosing the best candidate")
@@ -110,7 +108,7 @@ if __name__ == "__main__":
                         not args.no_pick)
 
     for n, a in enumerate(answers, 1):
-        print(f"{n}. {search.script(a['lines'])}  ({a['episode']} line {a['line']})")
+        print(f"{n}. {a['speaker']}: {a['text']}  ({a['episode']} line {a['line']})")
     log(f"cutting the clip {answers[0]['clip_start']}-{answers[0]['clip_end']}s of {answers[0]['episode']}")
     out = cut_clips.cut_line(answers[0])
     log(f"opening {out.relative_to(cut_clips.ROOT)}")

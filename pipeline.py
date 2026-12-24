@@ -67,6 +67,19 @@ def script_url(title):
     return SITE + links[key(title)]
 
 
+def continues(text, raw):
+    # True if the paragraph "raw" is the remaining part of the speech "text".
+    # The speech stops in the middle of a sentence, or raw starts in lower case.
+    text = DIRECTION.sub(" ", text).rstrip()
+    raw = DIRECTION.sub(" ", raw).lstrip()
+    if not tokens(raw):
+        return False
+    # A single letter such as "k" is a speaker label with no colon.
+    first = raw.split()[0]
+    lower = first[0].islower() and (len(first) > 1 or first in "ai")
+    return bool(re.search(r"[\w,;]'?$", text)) or lower
+
+
 def parse_script(page):
     # Return [{speaker, text}]. Text has no stage directions.
     m = re.search(r'InstanceBeginEditable name="main_content"\s*-->(.*?)<!--\s*InstanceEndEditable',
@@ -81,10 +94,11 @@ def parse_script(page):
     body = html.unescape(re.sub(r"<[^>]+>", "", body)).replace("\xa0", " ")
 
     lines = []
+    prev = None  # The speech that the next paragraph can continue.
     for block in re.split(r"\n[ \t]*\n", body):
+        raws = [r.strip() for r in block.split("\n") if r.strip()]
         current = None
-        for raw in block.split("\n"):
-            raw = raw.strip()
+        for n, raw in enumerate(raws):
             m = SPEAKER.match(raw)
             if m and len(m[1].split()) <= 3 and not HEADER.search(m[1]):
                 name = m[1].strip()
@@ -93,6 +107,12 @@ def parse_script(page):
             elif current:
                 # A wrapped line continues the same speech.
                 current["text"] += " " + raw
+            elif n == 0 and prev and continues(prev["text"], raw):
+                # Some pages have a paragraph break in the middle of a speech.
+                current = prev
+                current["text"] += " " + raw
+        if raws:
+            prev = current
     for line in lines:
         line["text"] = re.sub(r"\s+", " ", DIRECTION.sub(" ", line["text"])).strip()
     return [line for line in lines if tokens(line["text"])]

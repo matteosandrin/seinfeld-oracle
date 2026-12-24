@@ -2,7 +2,7 @@
 # Experiment: a local language model ranks the lines by how well each one
 # continues the question. No embeddings and no written questions are used.
 # Build: .venv/bin/python continuation.py --build
-# The candidates are the units with a line that questions.py kept as a good answer.
+# The candidate lines are the lines that questions.py kept as good answers.
 
 import json
 import os
@@ -54,12 +54,12 @@ def lm():
 
 
 def pool():
-    # Indexes into search.entries() of the candidate units.
+    # Indexes into search.entries() of the candidate lines.
     lines = line_search.entries()
     kept = {(r["episode"], r["line"]) for path in sorted(questions.QUESTIONS.glob("*.jsonl"))
             for r in map(json.loads, path.read_text().splitlines())}
     return lines, [i for i, e in enumerate(lines)
-                   if any((e["episode"], n) in kept for n in line_search.line_numbers(e))]
+                   if e["playable"] and (e["episode"], e["line"]) in kept]
 
 
 def log_prob(prefix, texts):
@@ -119,7 +119,7 @@ def search(question, index, k=40, bold=BOLD, temp=TEMP, min_words=MIN_WORDS):
     #       1 gives the lines that this question makes more probable than usual.
     #       Above 1 does not help: the same rare lines win for all questions.
     # temp: 0 gives the same ranking each time. Larger values mix in lines from lower ranks.
-    # min_words: ignore the units with fewer words. This does not score the lines again.
+    # min_words: ignore the lines with fewer words. This does not score the lines again.
     lines, ids, neutral = index
     if min_words > 1:
         keep = [n for n, i in enumerate(ids) if len(lines[i]["text"].split()) >= min_words]
