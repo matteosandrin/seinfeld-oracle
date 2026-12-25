@@ -2,10 +2,12 @@
 # Small web UI to try the search modes and see the clips.
 # Usage: .venv/bin/python server.py, then open http://localhost:8000
 # One request at a time. The indexes and models stay in memory.
+# The server restarts when a .py file changes. Then the models load again.
 
 import contextlib
 import io
 import json
+import os
 import sys
 import time
 from http.server import HTTPServer, SimpleHTTPRequestHandler
@@ -83,6 +85,31 @@ class Handler(SimpleHTTPRequestHandler):
             send({"error": f"{type(e).__name__}: {e}"})
 
 
+def mtimes():
+    return {p: p.stat().st_mtime_ns for p in ROOT.glob("*.py")}
+
+
+class ReloadServer(HTTPServer):
+    seen = mtimes()
+
+    def service_actions(self):
+        # serve_forever calls this between requests, so a restart does not stop a request.
+        try:
+            now = mtimes()
+            if now == self.seen:
+                return
+            self.seen = now
+            for p in now:
+                compile(p.read_bytes(), str(p), "exec")
+        except (OSError, SyntaxError) as e:
+            # Keep the old code until the next good save.
+            print(f"no reload: {e}", file=sys.stderr)
+            return
+        print("source changed, restarting", file=sys.stderr)
+        sys.stdout.flush()
+        os.execv(sys.executable, [sys.executable, *sys.argv])
+
+
 if __name__ == "__main__":
     print(f"http://localhost:{PORT}")
-    HTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
+    ReloadServer(("127.0.0.1", PORT), Handler).serve_forever()
