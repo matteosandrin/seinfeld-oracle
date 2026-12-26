@@ -11,6 +11,7 @@ import re
 import subprocess
 import sys
 import urllib.request
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
@@ -19,12 +20,15 @@ SITE = "https://www.seinfeldscripts.com/"
 MODEL = "mlx-community/whisper-large-v3-turbo"
 DATA = Path(__file__).parent / "data"
 VIDEOS = Path(__file__).parent / "episodes"
+# All episodes, on the shared drive. Slow to read, so remote.py gets only the audio.
+SHARE = Path("/Volumes/Storage/Video/TV/Seinfeld (1989) Season 1-9 (1080p x265 10bit AAC 2.0)")
 MAX_PAUSE = 1.0  # seconds
 # Clip room before and after a line, and the gap kept to adjacent speech.
 LEAD, TAIL, GUARD = 0.25, 1.5, 0.05  # seconds
 # Whisper word ends are early. When the next speech starts less than NEAR after the line,
 # the clip ends at the quietest point from MIN_TAIL after the line to SNAP after it starts.
 MIN_TAIL, SNAP, NEAR = 0.1, 0.3, 0.3  # seconds
+MIN_LINES = 50  # a script with fewer lines has a different page layout
 FRAME = 0.01  # seconds for each loudness value
 
 # Labels that look like a speaker but are script header fields.
@@ -37,10 +41,20 @@ DIRECTION = re.compile(r"\([^)]*\)|\[[^\]]*\]")
 
 def episode_info(video):
     # File name format: "Seinfeld - S04E10 - The Virgin (1080p ...).mkv"
-    m = re.search(r"S(\d+)E(\d+)\s*-\s*(.+?)\s*(?:\(|$)", video.stem)
+    # Also "S03E17-E18 - The Boyfriend (1080p ...)" and "S04E01 - The Trip (1) (1080p ...)".
+    m = re.search(r"S(\d+)E(\d+)(?:-E\d+)?\s*-\s*(.+?)\s*(?:\((\d)\)|\(|$)", video.stem)
     if not m:
         sys.exit(f"Cannot read episode id and title from: {video.name}")
-    return f"S{int(m[1]):02d}E{int(m[2]):02d}", m[3]
+    title = f"{m[3]} part {m[4]}" if m[4] else m[3]
+    return f"S{int(m[1]):02d}E{int(m[2]):02d}", title
+
+
+def find_video(ep):
+    # The local video file, or the file on the shared drive.
+    for path in [*VIDEOS.glob("*.mkv"), *SHARE.glob("Season */*.mkv")]:
+        if episode_info(path)[0] == ep:
+            return path
+    sys.exit(f"No video file found for {ep}. Is the shared drive connected?")
 
 
 def fetch(url, cache):
@@ -56,15 +70,16 @@ def key(title):
     return re.sub(r"[^a-z0-9]", "", title.lower())
 
 
-def script_url(title):
-    # The site index has one link for each episode title.
+def script_urls(title):
+    # The site index has one link for each episode title. A double episode has two.
     index = fetch(SITE + "seinfeld-scripts.html", DATA / "scripts" / "index.html")
-    links = {key(t): href for t, href in
+    links = {key(html.unescape(t)): href for t, href in
              re.findall(r'data-title="([^"]+)"><a href="([^"]+)"', index)}
-    if key(title) not in links:
-        near = difflib.get_close_matches(key(title), links, n=3)
-        sys.exit(f"No script found for title '{title}'. Nearest: {near}")
-    return SITE + links[key(title)]
+    for names in ([title], [f"{title} part 1", f"{title} part 2"], title.split("&")):
+        if all(key(n) in links for n in names):
+            return [SITE + links[key(n)] for n in names]
+    near = difflib.get_close_matches(key(title), links, n=3)
+    sys.exit(f"No script found for title '{title}'. Nearest: {near}")
 
 
 def continues(text, raw):
@@ -80,6 +95,37 @@ def continues(text, raw):
     return bool(re.search(r"[\w,;]'?$", text)) or lower
 
 
+def add_colons(body):
+    # Some pages have no colon after the speaker name. The name is alone in a paragraph, or
+    # it is the first word of the speech. Return the text in the usual "Name: speech" format.
+    paras = [" ".join(p.split()) for p in re.split(r"\n[ \t]*\n", body)]
+    paras = [p for p in (DIRECTION.sub(" ", p).strip() for p in paras) if p]
+    alone, first, before_capital = Counter(), Counter(), Counter()
+    for p in paras:
+        if re.fullmatch(r"[A-Z][\w.'#&-]*( [A-Z#&\d][\w.'#&-]*){0,2}", p) and p[-1] not in ".'":
+            alone[p.upper()] += 1
+        m = re.match(r"([A-Z][A-Za-z]+(?: #\d)?) +(\S)", p)
+        if m:
+            first[m[1]] += 1
+            before_capital[m[1]] += not m[2].islower()
+    alone = {n for n, c in alone.items() if c >= 2}
+    first = {n for n, c in first.items() if c >= 3 and before_capital[n] >= 0.8 * c}
+    split = sum(p.upper() in alone for p in paras) > len(paras) / 5  # names are alone
+
+    out = []
+    for p in paras:
+        m = re.match(r"([A-Z][A-Za-z]+(?: #\d)?) +(.*)", p)
+        if split and p.upper() in alone:
+            out.append(f"{p}:")
+        elif p.isupper() and len(p.split()) > 2:
+            continue  # a stage direction
+        elif not split and m and m[1] in first:
+            out.append(f"{m[1]}: {m[2]}")
+        elif split and out:
+            out[-1] += " " + p
+    return "\n\n".join(out)
+
+
 def parse_script(page):
     # Return [{speaker, text}]. Text has no stage directions.
     m = re.search(r'InstanceBeginEditable name="main_content"\s*-->(.*?)<!--\s*InstanceEndEditable',
@@ -87,12 +133,20 @@ def parse_script(page):
     if not m:
         sys.exit("Script page layout not recognized")
     body = re.sub(r"(?is)<(script|style|table)\b.*?</\1>|<!--.*?-->", " ", m[1])
-    # Source newlines are only wrapping. <br> and <p> are the real breaks.
+    # Source newlines are only wrapping, but not in <pre>. <br> and <p> are the real breaks.
+    body = re.sub(r"(?is)<pre\b.*?</pre>", lambda m: re.sub(r"\r?\n", "<br>", m[0]), body)
     body = re.sub(r"\s+", " ", body)
     body = re.sub(r"(?i)<br\s*/?>", "\n", body)
     body = re.sub(r"(?i)</?p\b[^>]*>", "\n\n", body)
     body = html.unescape(re.sub(r"<[^>]+>", "", body)).replace("\xa0", " ")
 
+    lines = parse_body(body)
+    if len(lines) < MIN_LINES:
+        lines = max(lines, parse_body(add_colons(body)), key=len)
+    return lines
+
+
+def parse_body(body):
     lines = []
     prev = None  # The speech that the next paragraph can continue.
     for block in re.split(r"\n[ \t]*\n", body):
@@ -243,9 +297,12 @@ def align(lines, words, rms):
 
 def process(video):
     ep, title = episode_info(video)
-    url = script_url(title)
-    page = fetch(url, DATA / "scripts" / f"{ep}.html")
-    lines = parse_script(page)
+    lines = []
+    for n, url in enumerate(script_urls(title)):
+        page = fetch(url, DATA / "scripts" / (f"{ep}_{n + 1}.html" if n else f"{ep}.html"))
+        lines += parse_script(page)
+    if not lines:
+        sys.exit(f"No lines found in the script of {ep}")
     words = transcribe(video, DATA / "asr" / f"{ep}.json")
     rms = loudness(video, DATA / "loudness" / f"{ep}.npy")
     timed, stats = align(lines, words, rms)

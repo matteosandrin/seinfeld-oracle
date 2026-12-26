@@ -2,15 +2,17 @@
 # Experiment: Claude writes funny answers to a question or any other statement.
 # The search then finds the lines of the show that are nearest to each answer.
 # Try it: .venv/bin/python answers.py "Should I quit my job?"
-# The candidate lines are the lines that questions.py kept as good answers.
+# The candidate lines are the lines that questions.py kept as good answers. For an episode
+# that questions.py did not do yet, they are all the playable lines.
 # It uses the vectors of search.py, so it has no index of its own.
 
+import json
 import sys
 
 import numpy as np
 
 import claude_cli
-import continuation
+import questions
 import search as line_search
 
 ANSWERS = 6  # if you change this, also change the count in SYSTEM
@@ -57,12 +59,11 @@ def write(question):
 
 def load():
     # Return all lines, the indexes of the candidate lines, and the candidate vectors.
-    lines, ids = continuation.pool()
-    if not ids:
-        sys.exit("No candidate lines. Run questions.py first.")
-    items, vectors = line_search.load()
-    if [e["text"] for e in items] != [e["text"] for e in lines]:
-        sys.exit("The line index is old. Run search.py --build.")
+    lines, vectors = line_search.load()
+    kept = {p.stem: {json.loads(x)["line"] for x in p.read_text().splitlines()}
+            for p in questions.QUESTIONS.glob("*.jsonl")}
+    ids = [i for i, e in enumerate(lines) if e["playable"]
+           and (e["episode"] not in kept or e["line"] in kept[e["episode"]])]
     return lines, ids, vectors[ids]
 
 

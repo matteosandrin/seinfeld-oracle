@@ -29,12 +29,9 @@ def cut(video, start, end, out):
 
 def cut_line(rec):
     # rec has episode, line, clip_start and clip_end. Return the clip path.
-    videos = [v for v in pipeline.VIDEOS.glob("*.mkv")
-              if pipeline.episode_info(v)[0] == rec["episode"]]
-    if not videos:
-        sys.exit(f"No video file found for {rec['episode']}")
+    video = pipeline.find_video(rec["episode"])
     out = ROOT / "data" / "clips" / f"{rec['episode']}_{rec['line']:03d}.mp4"
-    cut(videos[0], rec["clip_start"], rec["clip_end"], out)
+    cut(video, rec["clip_start"], rec["clip_end"], out)
     return out
 
 
