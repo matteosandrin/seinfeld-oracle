@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 # Ask a question and get a clip from the show as the answer.
 # Usage: .venv/bin/python ask.py [--generated | --answers | --lm] [--candidates N] [--no-pick] "Should I quit my job?"
+# Each mode has more options. See --help.
 # Default:     search the lines and their setups by meaning.
 # --generated: search the questions written by questions.py (experiment).
 # --answers:   Claude writes funny answers, then search the lines nearest to them (experiment).
+#              With --rerank, a local language model then scores how well these lines
+#              reply. The sort uses this score and the similarity together. Tune it with
+#              --blend and --pool.
 # --lm:        a local language model ranks the lines as continuations (experiment).
 #              Tune it with --bold, --temp, --min-words and --frame
 #              (default frame: FRAME in continuation.py).
@@ -32,7 +36,8 @@ def log(message):
 def note(hit):
     # The reason a candidate was found. It is different for each search mode.
     if "matched" in hit:
-        return f"{hit['score']:.2f} matched \"{hit['matched']}\""
+        fit = f"fit {hit['fit']:+.2f}, " if "fit" in hit else ""
+        return f"{fit}{hit['score']:.2f} matched \"{hit['matched']}\""
     if "kind" in hit:
         return f"{hit['score']:.2f} {hit['kind']}"
     return f"{hit['score']:.2f} via {'setup' if hit['setup_score'] >= hit['line_score'] else 'line'}"
@@ -45,7 +50,7 @@ def load(key, loader):
 
 
 def answer(question, mode="line", candidates=None, bold=None, temp=None, min_words=None,
-           frame=None, pick_step=True):
+           frame=None, pick_step=True, rerank=False, blend=None, pool=None):
     # Search and pick. Return (hits, answers). mode is "line", "generated", "answers" or "lm".
     # The server also uses this function, so it shows the same log.
     global START
@@ -78,7 +83,11 @@ def answer(question, mode="line", candidates=None, bold=None, temp=None, min_wor
         for a in written:
             print(f"         - {a}", file=sys.stderr)
         log(f"comparing {len(written)} answers with {len(index[1])} lines")
-        hits = funny.search(written, index, k=k)
+        hits = funny.search(written, index, k=max(k, pool or funny.RERANK) if rerank else k)
+        if rerank:
+            blend = funny.BLEND if blend is None else blend
+            log(f"the local language model scores the {len(hits)} nearest lines as replies (blend {blend})")
+            hits = funny.rerank(question, hits, k, blend)
     else:
         log("mode: line search. Loading the index")
         index = load("line", search.load)
@@ -109,15 +118,25 @@ if __name__ == "__main__":
     parser.add_argument("--temp", type=float, help="--lm only: 0 = same candidates each time")
     parser.add_argument("--min-words", type=int, help="--lm only: ignore the lines with fewer words")
     parser.add_argument("--frame", help="--lm only: scene text before the question (rescores all lines)")
+    parser.add_argument("--rerank", action="store_true",
+                        help="--answers only: sort the nearest lines again with the language model")
+    parser.add_argument("--blend", type=float,
+                        help="--rerank only: 0 = sort by similarity, 1 = sort by the language model")
+    parser.add_argument("--pool", type=int,
+                        help="--rerank only: nearest lines that the language model scores")
     parser.add_argument("--candidates", type=int, help=f"search hits for the pick step (default {CANDIDATES})")
     parser.add_argument("--no-pick", action="store_true", help="skip Claude, use the first search hits")
     parser.add_argument("question")
     args = parser.parse_args()
     if (args.bold, args.temp, args.min_words, args.frame) != (None,) * 4 and not args.lm:
         parser.error("--bold, --temp, --min-words and --frame work only with --lm")
+    if args.rerank and not args.answers:
+        parser.error("--rerank works only with --answers")
+    if (args.blend, args.pool) != (None, None) and not args.rerank:
+        parser.error("--blend and --pool work only with --answers --rerank")
     name = next((m for m in ("generated", "answers", "lm") if getattr(args, m)), "line")
     _, answers = answer(args.question, name, args.candidates, args.bold, args.temp, args.min_words,
-                        args.frame, not args.no_pick)
+                        args.frame, not args.no_pick, args.rerank, args.blend, args.pool)
 
     for n, a in enumerate(answers, 1):
         print(f"{n}. {a['speaker']}: {a['text']}  ({a['episode']} line {a['line']})")

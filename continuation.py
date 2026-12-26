@@ -114,6 +114,16 @@ def load():
     return lines, ids, np.load(INDEX / "neutral.npy")
 
 
+def fit(question, texts, neutral=None, bold=BOLD):
+    # Score of each text as a reply to the question. A larger score is a better reply.
+    # neutral: the log_prob of the texts with no question. It is calculated if not given.
+    if neutral is None:
+        neutral, _ = log_prob(NEUTRAL, texts)
+    cond, length = log_prob(PROMPT.format(question=question), texts)
+    # Long lines have more tokens. Divide so that they are not always last or first.
+    return (cond - bold * neutral) / length ** (1 - min(bold, 1) / 2)
+
+
 def search(question, index, k=40, bold=BOLD, temp=TEMP, min_words=MIN_WORDS):
     # bold: 0 gives the most natural replies, which are safe and general.
     #       1 gives the lines that this question makes more probable than usual.
@@ -126,9 +136,7 @@ def search(question, index, k=40, bold=BOLD, temp=TEMP, min_words=MIN_WORDS):
         if not keep:
             sys.exit(f"No candidate lines with {min_words} or more words.")
         ids, neutral = [ids[n] for n in keep], neutral[keep]
-    cond, length = log_prob(PROMPT.format(question=question), [lines[i]["text"] for i in ids])
-    # Long lines have more tokens. Divide so that they are not always last or first.
-    score = (cond - bold * neutral) / length ** (1 - min(bold, 1) / 2)
+    score = fit(question, [lines[i]["text"] for i in ids], neutral, bold)
     score = (score - score.mean()) / score.std()
     noisy = score + temp * np.random.gumbel(size=len(score)) if temp else score
     out, seen = [], set()

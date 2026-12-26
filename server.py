@@ -44,7 +44,8 @@ def ask(req, send):
         req["question"], req.get("mode", "line"), num("k", int),
         num("bold", float), num("temp", float), num("min_words", int),
         # Go back to the default frame when the field is empty.
-        (req.get("frame") or DEFAULT_FRAME) if lm else None, req.get("pick", True))
+        (req.get("frame") or DEFAULT_FRAME) if lm else None, req.get("pick", True),
+        req.get("rerank", False), num("blend", float), num("pool", int))
     send({"hits": hits, "picks": [hits.index(a) for a in answers]})
 
 

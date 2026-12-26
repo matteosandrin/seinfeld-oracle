@@ -5,6 +5,7 @@
 # The candidate lines are the lines that questions.py kept as good answers. For an episode
 # that questions.py did not do yet, they are all the playable lines.
 # It uses the vectors of search.py, so it has no index of its own.
+# rerank() is an optional step. It sorts the nearest lines again with the score of continuation.py.
 
 import json
 import sys
@@ -12,10 +13,13 @@ import sys
 import numpy as np
 
 import claude_cli
+import continuation
 import questions
 import search as line_search
 
 ANSWERS = 6  # if you change this, also change the count in SYSTEM
+RERANK = 300  # nearest lines that the language model scores
+BLEND = 0.5  # part of the rerank score from the language model. The other part is the similarity.
 TIMEOUT = 60  # seconds
 
 SYSTEM = """\
@@ -86,6 +90,15 @@ def search(answers, index, k=10):
             if len(out) == k:
                 return out
     return out
+
+
+def rerank(question, hits, k=10, blend=BLEND):
+    # Sort the hits by two scores together and return the best k. The similarity keeps the
+    # lines near the written jokes. The fit keeps the lines that are a reply to the question.
+    scale = lambda x: (x - x.mean()) / x.std()
+    fit = scale(continuation.fit(question, [h["text"] for h in hits]))
+    both = blend * fit + (1 - blend) * scale(np.array([h["score"] for h in hits]))
+    return [{**hits[i], "fit": round(float(fit[i]), 2)} for i in np.argsort(-both)[:k]]
 
 
 if __name__ == "__main__":
