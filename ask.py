@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 # Ask a question and get a clip from the show as the answer.
-# Usage: .venv/bin/python ask.py [--generated | --lm] [--candidates N] [--no-pick] "Should I quit my job?"
+# Usage: .venv/bin/python ask.py [--generated | --answers | --lm] [--candidates N] [--no-pick] "Should I quit my job?"
 # Default:     search the lines and their setups by meaning.
 # --generated: search the questions written by questions.py (experiment).
+# --answers:   Claude writes funny answers, then search the lines nearest to them (experiment).
 # --lm:        a local language model ranks the lines as continuations (experiment).
 #              Tune it with --bold, --temp, --min-words and --frame
 #              (default frame: FRAME in continuation.py).
@@ -45,7 +46,7 @@ def load(key, loader):
 
 def answer(question, mode="line", candidates=None, bold=None, temp=None, min_words=None,
            frame=None, pick_step=True):
-    # Search and pick. Return (hits, answers). mode is "line", "generated" or "lm".
+    # Search and pick. Return (hits, answers). mode is "line", "generated", "answers" or "lm".
     # The server also uses this function, so it shows the same log.
     global START
     START = time.time()
@@ -68,6 +69,16 @@ def answer(question, mode="line", candidates=None, bold=None, temp=None, min_wor
         index = load("generated", questions.load)
         log(f"comparing the question with {len(index[0])} written questions")
         hits = questions.search(question, index, k=k)
+    elif mode == "answers":
+        import answers as funny
+        log("mode: funny answers. Loading the index")
+        index = load("answers", funny.load)
+        log("Claude is writing funny answers")
+        written = funny.write(question)
+        for a in written:
+            print(f"         - {a}", file=sys.stderr)
+        log(f"comparing {len(written)} answers with {len(index[1])} lines")
+        hits = funny.search(written, index, k=k)
     else:
         log("mode: line search. Loading the index")
         index = load("line", search.load)
@@ -92,6 +103,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Ask a question, get a Seinfeld clip.")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--generated", action="store_true", help="search the written questions")
+    mode.add_argument("--answers", action="store_true", help="search the lines nearest to funny answers from Claude")
     mode.add_argument("--lm", action="store_true", help="rank lines with the local language model")
     parser.add_argument("--bold", type=float, help="--lm only: 0 = safe replies, 1 = specific replies")
     parser.add_argument("--temp", type=float, help="--lm only: 0 = same candidates each time")
@@ -103,9 +115,9 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if (args.bold, args.temp, args.min_words, args.frame) != (None,) * 4 and not args.lm:
         parser.error("--bold, --temp, --min-words and --frame work only with --lm")
-    _, answers = answer(args.question, "lm" if args.lm else "generated" if args.generated else "line",
-                        args.candidates, args.bold, args.temp, args.min_words, args.frame,
-                        not args.no_pick)
+    name = next((m for m in ("generated", "answers", "lm") if getattr(args, m)), "line")
+    _, answers = answer(args.question, name, args.candidates, args.bold, args.temp, args.min_words,
+                        args.frame, not args.no_pick)
 
     for n, a in enumerate(answers, 1):
         print(f"{n}. {a['speaker']}: {a['text']}  ({a['episode']} line {a['line']})")

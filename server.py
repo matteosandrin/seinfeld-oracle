@@ -112,4 +112,4 @@ class ReloadServer(HTTPServer):
 
 if __name__ == "__main__":
     print(f"http://localhost:{PORT}")
-    ReloadServer(("127.0.0.1", PORT), Handler).serve_forever()
+    ReloadServer(("0.0.0.0", PORT), Handler).serve_forever()

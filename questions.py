@@ -19,6 +19,8 @@ ROOT = Path(__file__).parent
 QUESTIONS = ROOT / "data" / "questions"
 INDEX = ROOT / "data" / "index_questions"
 PARALLEL = 4  # claude requests at the same time
+MIN_QUESTIONS = 15  # for each line. If you change this, also change the count in SYSTEM.
+CHUNK = 40  # playable lines in one request. A full episode is too much for one reply.
 
 SYSTEM = """\
 You are helping build a Seinfeld "magic 8 ball". A person types a question about their \
@@ -31,35 +33,68 @@ To make this work, each usable line gets a set of questions that it is a funny a
 Later, a real question is matched against these questions by meaning. So the questions you \
 write decide when the line is played.
 
-You get one full episode, one numbered line in each row. For each line that can be played \
-alone as a funny answer, write 6 to 8 questions.
+You get one full episode, one numbered line in each row, and the range of lines to work on. \
+For each line in that range that can be played alone as a funny answer, write its readings, \
+then 15 to 20 questions. 15 is the minimum.
 
-The questions:
-- Write what real people ask a magic 8 ball: their job, money, love life, friends, family, \
-food, health, looks, plans for tonight, if they should do something, if something will work \
-out. These people know nothing about the episode. Never write a question about its plot, \
-its characters, or its objects.
-- Keep them short and natural, in the first person, the way a person types them.
-- Spread them across different subjects and phrasings, so that the line can be found from \
-many directions. Do not write six variants of one question.
-- Read each pair back: the question, then the line. Keep the question only if the line is \
-funny as the reply for a person who has never seen the scene.
-- The fit can be literal or sideways. A line about soup can answer a question about a \
-relationship if the attitude lands.
+First, the readings. Forget the scene. Write 3 to 5 short notes on different things the line \
+could mean to a stranger who hears only these words. Do not stop at the literal meaning. Ask:
+- What is it doing? Refusing, confessing, bragging, stalling, blaming, changing the subject?
+- What could "it", "he", "she", "that" or "there" point to? A new referent is a new joke.
+- What situation would make this the worst possible reply? The most smug? The most alarming?
+- What if the 8 ball itself is the one speaking, about itself or about the person asking?
 
-The lines:
-- Skip lines that cannot stand alone: fragments, greetings, plain yes or no, plot \
-logistics, and lines that make sense only with the line before them.
-- Rows marked [context] cannot be played. Use them to understand the scene. Never return them.
-- Be generous with lines that have attitude, also when they are short."""
+Then the questions. Work through the readings and mix three kinds, about a third of each:
+- Direct: common questions that many people ask, in the most usual words. These make the \
+line easy to find.
+- Specific: a real situation with one precise, slightly embarrassing detail. "Should I tell my \
+roommate I've been using his towel?" is better than "Should I be honest with my roommate?"
+- Oblique: the question and the line share no subject and no words, and the listener makes \
+the connection. For the line "I had to put it out of its misery": "What happened to my \
+sourdough starter?" is oblique, "Should I put my dog down?" is not.
+
+Rules for all questions:
+- Write what a real person could type to a magic 8 ball about their own life: job, money, \
+love, friends, family, food, health, looks, home, travel, pets, hobbies, habits, tonight's \
+plans, the big questions about life. They know nothing about the episode. Never write a \
+question about its plot, its characters, or its objects.
+- The question is the setup and the line is the punchline. The person asking is sincere. Do \
+not put a joke, a pun, or a wink in the question, and do not give the answer away.
+- Keep them short and natural, the way a person types them. One sentence is usual.
+- Each question must be a different situation. Changing the relative, the food, or the verb \
+does not make a new question. Vary the openings too: not only "Should I" and "Will I", but \
+also why, who, how, what, when, is it normal, do I have to.
+- At most 3 questions for one line can share a pattern or a key phrase, such as "What should I \
+bring to ...?". If a line can answer only one pattern of question, skip the line.
+- Read each pair back: the question, then the line. Keep the question only if the line works \
+as a reply and is funny to a person who has never seen the scene. Oblique does not mean \
+random: if you must explain the connection, replace the question.
+- If you run out before 15, find another reading. If there is none, skip the line. Do not fill \
+the list with weak variants.
+
+Which lines to skip. Decide this first, before you write any readings. Most lines in an episode \
+are ordinary conversation, so expect to skip about half. Keep a line only if it passes all three:
+- It is a reply. It sounds like an answer, a verdict, advice, a confession, or a reaction. Skip \
+a line that only asks for information or moves the talk along: "What about Susan?", "Why? What \
+do you mean?". Keep a question only if it is a reaction with attitude: "Who asked you?"
+- It is clear alone. A stranger understands it with no name, object, or event from the scene. \
+"It" or "she" is fine if the question can supply the meaning. Skip fragments, greetings, plain \
+yes or no, and plot logistics.
+- It has a voice, or it is a short reply that fits almost anything. A voice is attitude, \
+certainty, or a strange detail. A short reply can be flat, because the question makes it funny: \
+"Could be.", "I'm working on it.", "Oh, that's bad." all pass. Skip a longer line with no voice.
+If you are not sure, keep a short reply and skip a longer line.
+Rows marked [context] cannot be played. Use them to understand the scene. Never return them."""
 
 SCHEMA = {
     "type": "object",
     "properties": {"lines": {"type": "array", "items": {
         "type": "object",
         "properties": {"line": {"type": "integer"},
-                       "questions": {"type": "array", "items": {"type": "string"}}},
-        "required": ["line", "questions"],
+                       "readings": {"type": "array", "items": {"type": "string"}},
+                       "questions": {"type": "array", "items": {"type": "string"},
+                                     "minItems": MIN_QUESTIONS}},
+        "required": ["line", "readings", "questions"],
         "additionalProperties": False}}},
     "required": ["lines"],
     "additionalProperties": False,
@@ -72,21 +107,24 @@ def generate(ep):
         sys.exit(f"No lines found for {ep}. Run pipeline.py first.")
     rows = [f"{e['line']} {'' if e['playable'] else '[context] '}{e['speaker']}: {e['text']}"
             for e in lines]
-    reply = claude_cli.ask(SYSTEM, "<episode>\n" + "\n".join(rows) + "\n</episode>", SCHEMA,
-                           effort="high")
-    if reply is None:
-        sys.exit(f"{ep}: claude gave no usable reply")
+    script = "<episode>\n" + "\n".join(rows) + "\n</episode>"
+    playable = [e["line"] for e in lines if e["playable"]]
+    items = []
+    for i in range(0, len(playable), CHUNK):
+        part = playable[i:i + CHUNK]
+        reply = claude_cli.ask(SYSTEM, f"{script}\n\nWork on lines {part[0]} to {part[-1]} only.",
+                               SCHEMA, effort="high")
+        if reply is None:
+            sys.exit(f"{ep}: claude gave no usable reply for lines {part[0]} to {part[-1]}")
+        items += [r for r in reply["lines"] if r["line"] in part]
 
-    playable = {e["line"] for e in lines if e["playable"]}
+    # Write only after all requests are good, so a failure keeps the old file.
     out = QUESTIONS / f"{ep}.jsonl"
     out.parent.mkdir(parents=True, exist_ok=True)
-    kept = 0
     with out.open("w") as f:
-        for item in reply["lines"]:
-            if item["line"] in playable and item["questions"]:
-                f.write(json.dumps({"episode": ep, **item}) + "\n")
-                kept += 1
-    print(f"{ep}: questions for {kept} of {len(playable)} playable lines -> {out.relative_to(ROOT)}")
+        for r in items:
+            f.write(json.dumps({"episode": ep, **r}) + "\n")
+    print(f"{ep}: questions for {len(items)} of {len(playable)} playable lines -> {out.relative_to(ROOT)}")
 
 
 def build():

@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+# Experiment: Claude writes funny answers to a question or any other statement.
+# The search then finds the lines of the show that are nearest to each answer.
+# Try it: .venv/bin/python answers.py "Should I quit my job?"
+# The candidate lines are the lines that questions.py kept as good answers.
+# It uses the vectors of search.py, so it has no index of its own.
+
+import sys
+
+import numpy as np
+
+import claude_cli
+import continuation
+import search as line_search
+
+ANSWERS = 6  # if you change this, also change the count in SYSTEM
+TIMEOUT = 60  # seconds
+
+SYSTEM = """\
+You write answers for a Seinfeld "magic 8 ball". A person types something, and the site plays \
+one short line from the show as the answer. The person can type anything: a question, a \
+confession, a complaint, a boast, an opinion, a plan, a greeting, an insult to the 8 ball, or \
+only one word. You do not choose the line. You write 6 funny answers, and a search by meaning \
+finds the real lines nearest to each one. So write answers that a character in the show could \
+plausibly have said.
+
+The answers:
+- Each one is a direct reply to what the person typed, and is funny as a reply: a verdict given \
+with total confidence, a brutal dismissal, an overreaction, a petty objection, a confession, or \
+strangely specific advice.
+- If it is a question, answer it. If it is not, react to it the way a friend with no tact does: \
+doubt it, judge it, take it personally, make it worse, or care about the wrong part of it.
+- Make the 6 answers different jokes, not one joke in different words. Change the attitude, \
+the meaning and the subject. Do not make all of them negative.
+- Write spoken dialogue: one sentence, or two very short ones, 3 to 15 words in total.
+- Use plain, common words. An answer that depends on a rare object, a modern product, or a \
+detail that only this person has will match no line.
+- Do not quote known lines from the show, and do not use the names of its characters.
+- Do not repeat what the person typed."""
+
+SCHEMA = {
+    "type": "object",
+    "properties": {"answers": {"type": "array", "items": {"type": "string"}}},
+    "required": ["answers"],
+    "additionalProperties": False,
+}
+
+
+def write(question):
+    reply = claude_cli.ask(SYSTEM, f"<typed>\n{question}\n</typed>", SCHEMA,
+                           effort="low", timeout=TIMEOUT)
+    found = [a.strip() for a in (reply or {}).get("answers", []) if a.strip()]
+    if not found:
+        sys.exit("claude wrote no answers. Try again.")
+    return found[:ANSWERS]
+
+
+def load():
+    # Return all lines, the indexes of the candidate lines, and the candidate vectors.
+    lines, ids = continuation.pool()
+    if not ids:
+        sys.exit("No candidate lines. Run questions.py first.")
+    items, vectors = line_search.load()
+    if [e["text"] for e in items] != [e["text"] for e in lines]:
+        sys.exit("The line index is old. Run search.py --build.")
+    return lines, ids, vectors[ids]
+
+
+def search(answers, index, k=10):
+    # Take the best line of each answer, then the second best of each, and so on.
+    # Thus each joke gets an equal part of the k candidates.
+    lines, ids, vectors = index
+    sim = line_search.embed(answers) @ vectors.T
+    out, seen = [], set()
+    ranked = np.argsort(-sim, axis=1)
+    for rank in range(len(ids)):
+        for a, answer in enumerate(answers):
+            n = ranked[a, rank]
+            text = lines[ids[n]]["text"].lower()
+            if text in seen:
+                continue
+            seen.add(text)  # the same words in two episodes count one time
+            out.append(line_search.hit(lines, ids[n], score=round(float(sim[a, n]), 3),
+                                       matched=answer))
+            if len(out) == k:
+                return out
+    return out
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit('Usage: answers.py "question"')
+    for h in search(write(sys.argv[1]), load(), k=30):
+        print(f"{h['score']:.3f} {h['speaker']}: {h['text']}\n      <- {h['matched']}")

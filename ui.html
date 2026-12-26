@@ -7,6 +7,7 @@
   <p>Mode:
     <label><input type="radio" name="mode" value="line" checked> line search</label>
     <label><input type="radio" name="mode" value="generated"> written questions</label>
+    <label><input type="radio" name="mode" value="answers"> funny answers</label>
     <label><input type="radio" name="mode" value="lm"> local LM</label></p>
   <p>Candidates: <input name="k" type="number" placeholder="30" min="1" style="width:4em"> (empty = default, LM: 40)
     <label><input name="pick" type="checkbox" checked> Claude picks the best 1</label></p>
@@ -21,12 +22,14 @@
 <p id="status"></p>
 <pre id="log" style="height:12em; overflow:auto; border:1px solid #999; padding:4px"></pre>
 <video id="v" controls autoplay width="640" hidden></video>
+<p id="line" style="font-size:2em; max-width:640px; margin:0.3em 0"></p>
 <ol id="hits"></ol>
 <p>CLI equivalent:</p>
 <pre id="cli"></pre>
 <script>
 const f = document.getElementById("f"), status = document.getElementById("status");
 const v = document.getElementById("v"), list = document.getElementById("hits");
+const lineBox = document.getElementById("line");
 const lmBox = document.getElementById("lm");
 const cli = document.getElementById("cli"), logBox = document.getElementById("log");
 // Single-quote for the shell. A ' becomes '\''.
@@ -35,6 +38,7 @@ const sh = s => "'" + s.replace(/'/g, "'\\''") + "'";
 function syncCli() {
   const m = f.mode.value, args = [".venv/bin/python ask.py"];
   if (m === "generated") args.push("--generated");
+  if (m === "answers") args.push("--answers");
   if (m === "lm") {
     args.push("--lm");
     if (f.bold.value) args.push("--bold " + f.bold.value);
@@ -82,7 +86,8 @@ async function play(hit) {
   log(`cutting the clip ${hit.clip_start}-${hit.clip_end}s of ${hit.episode}`);
   try {
     v.src = (await post("/clip", hit)).url; v.hidden = false;
-    status.textContent = `${hit.episode} line ${hit.line}: ${hit.speaker}: ${hit.text}`;
+    lineBox.textContent = `${hit.speaker}: ${hit.text}`;
+    status.textContent = `${hit.episode} line ${hit.line}`;
   } catch (e) { status.textContent = e.message; }
 }
 
@@ -98,7 +103,7 @@ f.onsubmit = async e => {
   body.pick = f.pick.checked;
   if (body.mode !== "lm") ["bold", "temp", "min_words", "frame"].forEach(k => delete body[k]);
   // Clear the results of the last question.
-  status.textContent = "thinking..."; list.innerHTML = ""; logBox.textContent = "";
+  status.textContent = "thinking..."; list.innerHTML = ""; lineBox.textContent = ""; logBox.textContent = "";
   v.pause(); v.removeAttribute("src"); v.load(); v.hidden = true;
   syncCli(); log("$ " + cli.textContent);
   try {
