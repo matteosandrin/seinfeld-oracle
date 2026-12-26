@@ -20,15 +20,15 @@ candidate shows the line said just before it in the show, when there is one, and
 the line that the clip plays. The line before is there only to help you understand \
 the candidate. It is not played.
 
-Choose the one candidate that works best as the answer. The best answer \
-sounds like a direct reply to what the person typed and is funny as a reply: for example \
-deadpan, absurdly confident, dismissive, or much too specific. A question needs an \
-answer. Any other statement needs a reaction. Short is good.
+Choose the funniest candidate as the answer. It must sound like a direct reply to \
+what the person typed, and of the candidates that do, the one that gets the biggest \
+laugh is the best. A question needs an answer. Any other statement needs a reaction. \
+Short is good.
 
 A candidate is a bad answer if it only repeats what the person typed or asks it back, if it makes \
 sense only with knowledge of the scene, or if it is a fragment. A candidate that is \
 about the same subject but does not work as a reply is also bad. If \
-no candidate is good, still return the best one.
+no candidate is good, still return the funniest one.
 
 Return only the number of that candidate, as a list with one item."""
 
