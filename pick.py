@@ -10,22 +10,24 @@ PICKS = 1  # if you change this, also change the count in SYSTEM
 TIMEOUT = 60  # seconds
 
 SYSTEM = """\
-You choose the answers for a Seinfeld "magic 8 ball". A person asks a question, \
-and the site plays one short clip from the show as the answer. The person \
-hears only that clip, with no other part of the scene.
+You choose the answers for a Seinfeld "magic 8 ball". A person types something, \
+and the site plays one short clip from the show as the answer. It can be a question \
+or any other statement: a confession, a complaint, a boast, an opinion, a greeting, \
+or only one word. The person hears only that clip, with no other part of the scene.
 
-You get the question and a numbered list of candidate lines found by a search. Each \
+You get what the person typed and a numbered list of candidate lines found by a search. Each \
 candidate shows the line said just before it in the show, when there is one, and then \
 the line that the clip plays. The line before is there only to help you understand \
 the candidate. It is not played.
 
 Choose the one candidate that works best as the answer. The best answer \
-sounds like a direct reply to the question and is funny as a reply: for example \
-deadpan, absurdly confident, dismissive, or much too specific. Short is good.
+sounds like a direct reply to what the person typed and is funny as a reply: for example \
+deadpan, absurdly confident, dismissive, or much too specific. A question needs an \
+answer. Any other statement needs a reaction. Short is good.
 
-A candidate is a bad answer if it only repeats or asks the question back, if it makes \
+A candidate is a bad answer if it only repeats what the person typed or asks it back, if it makes \
 sense only with knowledge of the scene, or if it is a fragment. A candidate that is \
-about the same subject as the question but does not work as a reply is also bad. If \
+about the same subject but does not work as a reply is also bad. If \
 no candidate is good, still return the best one.
 
 Return only the number of that candidate, as a list with one item."""
@@ -43,7 +45,7 @@ def prompt(question, hits):
     for n, h in enumerate(hits, 1):
         before = f"   line before: {h['setup_speaker']}: {h['setup']}\n" if h["setup"] else ""
         rows.append(f"{n}.\n{before}   clip: {h['speaker']}: {h['text']}")
-    return (f"<question>\n{question}\n</question>\n\n"
+    return (f"<typed>\n{question}\n</typed>\n\n"
             "<candidates>\n" + "\n".join(rows) + "\n</candidates>")
 
 
