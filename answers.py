@@ -42,8 +42,10 @@ the meaning and the subject. Do not make all of them negative.
 - Write spoken dialogue: one sentence, or two very short ones, 3 to 15 words in total.
 - Use plain, common words. An answer that depends on a rare object, a modern product, or a \
 detail that only this person has will match no line.
-- If an iconic Seinfeld line could be a funny answer, you must include it as one of the 6, word \
-for word. It can break the length and word rules above.
+- If an iconic Seinfeld line makes sense as a direct reply to what the person typed, you must \
+include it as one of the 6, word for word. It can break the length and word rules above. It makes \
+sense only if a person who has never seen the show would understand it as a reply. The same \
+subject is not enough. If no iconic line fits, do not include one.
 - In the other answers, do not use the names of the show's characters.
 - Do not repeat what the person typed."""
 
