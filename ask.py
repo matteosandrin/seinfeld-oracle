@@ -82,7 +82,7 @@ def answer(question, mode="line", candidates=None, bold=None, temp=None, min_wor
         written = funny.write(question)
         for a in written:
             print(f"         - {a}", file=sys.stderr)
-        log(f"comparing {len(written)} answers with {len(index[1])} lines")
+        log(f"comparing {len(written)} answers with {len(set(index[1]))} lines and their passages")
         hits = funny.search(written, index, k=max(k, pool or funny.RERANK) if rerank else k)
         if rerank:
             blend = funny.BLEND if blend is None else blend
@@ -96,7 +96,7 @@ def answer(question, mode="line", candidates=None, bold=None, temp=None, min_wor
 
     log(f"{len(hits)} candidates:")
     for n, h in enumerate(hits, 1):
-        print(f"         {n:2d}. {h['speaker']}: {h['text'][:70]}  ({note(h)})", file=sys.stderr)
+        print(f"         {n:2d}. {h['speaker']}: {h.get('passage', h['text'])[:70]}  ({note(h)})", file=sys.stderr)
 
     if pick_step:
         log("Claude is choosing the best candidate")

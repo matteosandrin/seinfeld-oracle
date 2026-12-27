@@ -4,7 +4,8 @@
 # Try it: .venv/bin/python answers.py "Should I quit my job?"
 # The candidate lines are the lines that questions.py kept as good answers. For an episode
 # that questions.py did not do yet, they are all the playable lines.
-# It uses the vectors of search.py, so it has no index of its own.
+# It uses the vectors of search.py, so it has no index of its own. The score of a line is the
+# best match of the answer to the full line or to one of its passages.
 # rerank() is an optional step. It sorts the nearest lines again with the score of continuation.py.
 
 import json
@@ -64,33 +65,47 @@ def write(question):
 
 
 def load():
-    # Return all lines, the indexes of the candidate lines, and the candidate vectors.
+    # Return all lines, then the line indexes, texts and vectors to compare.
+    # The texts are the candidate lines and their passages.
     lines, vectors = line_search.load()
     kept = {p.stem: {json.loads(x)["line"] for x in p.read_text().splitlines()}
             for p in questions.QUESTIONS.glob("*.jsonl")}
     ids = [i for i, e in enumerate(lines) if e["playable"]
            and (e["episode"] not in kept or e["line"] in kept[e["episode"]])]
-    return lines, ids, vectors[ids]
+    allowed = set(ids)
+    parts, part_vectors = line_search.load_passages()
+    keep = [n for n, p in enumerate(parts) if p["entry"] in allowed]
+    return (lines, ids + [parts[n]["entry"] for n in keep],
+            [lines[i]["text"] for i in ids] + [parts[n]["text"] for n in keep],
+            np.concatenate([vectors[ids], part_vectors[keep]]))
 
 
 def search(answers, index, k=10):
     # Take the best line of each answer, then the second best of each, and so on.
     # Thus each joke gets an equal part of the k candidates.
-    lines, ids, vectors = index
-    sim = line_search.embed(answers) @ vectors.T
+    lines, ids, texts, vectors = index
+    sim = (line_search.embed(answers) @ vectors.T).round(3)
+    # When two scores are equal, the shorter line is first, because its clip has less other speech.
+    length = np.array([len(lines[i]["text"]) for i in ids])
+    ranked = [iter(np.lexsort((length, -s))) for s in sim]
     out, seen = [], set()
-    ranked = np.argsort(-sim, axis=1)
-    for rank in range(len(ids)):
+    while len(out) < k:
+        before = len(out)
         for a, answer in enumerate(answers):
-            n = ranked[a, rank]
-            text = lines[ids[n]]["text"].lower()
-            if text in seen:
-                continue
-            seen.add(text)  # the same words in two episodes count one time
-            out.append(line_search.hit(lines, ids[n], score=round(float(sim[a, n]), 3),
-                                       matched=answer))
+            for n in ranked[a]:
+                # Use each line one time, and the same words in two lines one time.
+                keys = {ids[n], line_search.words(texts[n]), line_search.words(lines[ids[n]]["text"])}
+                if keys & seen:
+                    continue
+                seen |= keys
+                part = {"passage": texts[n]} if texts[n] != lines[ids[n]]["text"] else {}
+                out.append(line_search.hit(lines, ids[n], score=round(float(sim[a, n]), 3),
+                                           matched=answer, **part))
+                break
             if len(out) == k:
-                return out
+                break
+        if len(out) == before:
+            break  # no more lines
     return out
 
 

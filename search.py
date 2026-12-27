@@ -22,6 +22,10 @@ MAX_GAP = 10.0  # seconds. A longer silence before a line is a new scene.
 # A speaker name for two or more persons, and a speaker label in the text of a line.
 JOINT = re.compile(r"(?i)\b(and|both|all)\b|&")
 LABEL = re.compile(r"\b[A-Z]{2,}:")
+MIN_PASSAGE = 4  # words. Shorter parts of a line ("Oh, yeah.") match too many texts.
+# The space between two sentences. A title ("Mr. Kruger") is not the end of a sentence.
+SENTENCE_END = re.compile(r"(?:(?<=[.!?])|(?<=[.!?][\"'*]))(?<!\bMr\.)(?<!\bMrs\.)(?<!\bMs\.)"
+                          r"(?<!\bDr\.)(?<!\bSt\.)\s+")
 
 _model = None
 
@@ -65,6 +69,14 @@ def entries():
     return out
 
 
+def passages(text):
+    # The parts of a line: each sentence and each two adjacent sentences, but not the full line.
+    # One vector for a long line hides a famous sentence in it. Its parts have their own vectors.
+    parts = SENTENCE_END.split(text.strip())
+    found = parts + [f"{a} {b}" for a, b in zip(parts, parts[1:])]
+    return [p for p in dict.fromkeys(found) if len(p.split()) >= MIN_PASSAGE and p != text.strip()]
+
+
 def build():
     items = entries()
     if not items:
@@ -74,13 +86,28 @@ def build():
     with (INDEX / "entries.jsonl").open("w") as f:
         for e in items:
             f.write(json.dumps(e) + "\n")
+    parts = [{"entry": i, "text": p} for i, e in enumerate(items) if e["playable"]
+             for p in passages(e["text"])]
+    np.save(INDEX / "passage_vectors.npy", embed([p["text"] for p in parts]))
+    with (INDEX / "passages.jsonl").open("w") as f:
+        for p in parts:
+            f.write(json.dumps(p) + "\n")
     print(f"Indexed {len(items)} lines, {sum(e['playable'] for e in items)} playable, "
+          f"and {len(parts)} passages "
           f"from {len(list(LINES.glob('*.jsonl')))} episodes -> {INDEX.relative_to(ROOT)}")
 
 
 def load():
     items = [json.loads(x) for x in (INDEX / "entries.jsonl").read_text().splitlines()]
     return items, np.load(INDEX / "vectors.npy")
+
+
+def load_passages():
+    # Return the passages and their vectors. "entry" is the index of the line in load().
+    if not (INDEX / "passages.jsonl").exists():
+        sys.exit("No passages found. Run search.py --build first.")
+    parts = [json.loads(x) for x in (INDEX / "passages.jsonl").read_text().splitlines()]
+    return parts, np.load(INDEX / "passage_vectors.npy")
 
 
 def search(question, index, k=10):
