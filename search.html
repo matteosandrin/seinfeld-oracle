@@ -1,0 +1,89 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Seinfeld line search</title>
+<style>
+  /* Keep the clip in view while the user scrolls the results. */
+  #player { position: sticky; top: 0; background: Canvas; padding: 4px 0; }
+  #v { width: 480px; max-width: 100%; }
+  #hits li { margin: 0.6em 0; max-width: 50em; }
+  #hits li.on { background: Highlight; color: HighlightText; }
+</style>
+<form id="f">
+  <p><input name="text" size="60" placeholder="these pretzels are making me thirsty" required autofocus>
+  <button>Search</button></p>
+  <p>Mode:
+    <label><input type="radio" name="mode" value="embedding" checked> embedding search (meaning)</label>
+    <label><input type="radio" name="mode" value="literal"> literal search (all the words)</label></p>
+  <p>Results: <input name="k" type="number" value="50" min="1" required style="width:5em"></p>
+</form>
+<p id="status" role="status"></p>
+<div id="player" hidden>
+  <video id="v" controls autoplay></video>
+  <div id="line"></div>
+</div>
+<ol id="hits"></ol>
+<script>
+const f = document.getElementById("f"), status = document.getElementById("status");
+const v = document.getElementById("v"), list = document.getElementById("hits");
+const player = document.getElementById("player"), lineBox = document.getElementById("line");
+
+async function post(path, body) {
+  const r = await fetch(path, {method: "POST", body: JSON.stringify(body)});
+  const msg = JSON.parse(await r.text());
+  if (msg.error) throw new Error(msg.error);
+  return msg;
+}
+
+function add(parent, tag, text) {
+  // textContent, because some script lines contain "<".
+  const el = document.createElement(tag);
+  el.textContent = text;
+  parent.append(el);
+  return el;
+}
+
+async function play(hit, li, button) {
+  button.disabled = true; button.textContent = "cutting...";
+  try {
+    v.src = (await post("/clip", hit)).url;
+    player.hidden = false;
+    lineBox.textContent = `${hit.speaker}: ${hit.text}`;
+    list.querySelector(".on")?.classList.remove("on");
+    li.classList.add("on");
+  } catch (e) { status.textContent = e.message; }
+  button.disabled = false; button.textContent = "play";
+}
+
+function show(h) {
+  const li = add(list, "li", "");
+  if (h.setup) { add(li, "small", `${h.setup_speaker}: ${h.setup}`); add(li, "br", ""); }
+  add(li, "span", `${h.speaker}: ${h.text} `);
+  const info = [`${h.episode} line ${h.line}`];
+  if ("score" in h) info.unshift(h.score);
+  const timed = h.clip_start !== null;
+  // The 8 ball does not use these lines: long, more than one speaker, or a weak audio match.
+  if (timed && !h.playable) info.push("clip can be long or not exact");
+  add(li, "small", `(${info.join(", ")}) `);
+  const b = add(li, "button", timed ? "play" : "no clip");
+  b.disabled = !timed;
+  b.onclick = () => play(h, li, b);
+}
+
+f.onsubmit = async e => {
+  e.preventDefault();
+  const mode = f.mode.value;
+  status.textContent = "searching..."; list.innerHTML = "";
+  v.pause(); v.removeAttribute("src"); v.load(); player.hidden = true;
+  try {
+    const {hits, total} = await post("/search", {text: f.text.value, mode, k: +f.k.value});
+    list.innerHTML = "";
+    hits.forEach(show);
+    status.textContent = mode === "literal"
+      ? `${total} matches` + (total > hits.length ? `, showing ${hits.length}` : "")
+      : `${hits.length} nearest lines`;
+  } catch (e) { status.textContent = e.message; }
+};
+// Search again when the mode changes.
+for (const r of f.mode) r.onchange = () => { if (f.text.value) f.requestSubmit(); };
+</script>

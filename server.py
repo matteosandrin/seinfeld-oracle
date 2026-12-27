@@ -16,6 +16,7 @@ from pathlib import Path
 import ask as cli
 import continuation
 import cut_clips
+import search
 
 ROOT = Path(__file__).parent
 PORT = 8000
@@ -49,21 +50,30 @@ def ask(req, send):
     send({"hits": hits, "picks": [hits.index(a) for a in answers]})
 
 
+def find(req, send):
+    # Search the lines for the /search page.
+    index = cli.load("line", search.load)
+    if req["mode"] == "literal":
+        hits, total = search.keyword(req["text"], index, req["k"])
+        send({"hits": hits, "total": total})
+    else:
+        send({"hits": search.nearest(req["text"], index, req["k"])})
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=str(ROOT), **kw)
 
     def do_GET(self):
-        # Serve only the page and the clips.
-        if self.path == "/":
-            self.path = "/ui.html"
-        if self.path != "/ui.html" and not self.path.startswith("/data/clips/"):
+        # Serve only the pages and the clips.
+        self.path = {"/": "/ui.html", "/search": "/search.html"}.get(self.path, self.path)
+        if self.path not in ("/ui.html", "/search.html") and not self.path.startswith("/data/clips/"):
             return self.send_error(404)
         super().do_GET()
 
     def do_POST(self):
         # Reply with one JSON object on each line. /ask sends its log lines first.
-        if self.path not in ("/ask", "/clip"):
+        if self.path not in ("/ask", "/clip", "/search"):
             return self.send_error(404)
         req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         self.send_response(200)
@@ -78,6 +88,8 @@ class Handler(SimpleHTTPRequestHandler):
             if self.path == "/ask":
                 with contextlib.redirect_stderr(Stream(send)):
                     ask(req, send)
+            elif self.path == "/search":
+                find(req, send)
             else:
                 out = cut_clips.cut_line(req)
                 send({"url": f"/{out.relative_to(ROOT)}?t={time.time():.0f}"})

@@ -96,6 +96,37 @@ def search(question, index, k=10):
             for i in np.argsort(-score)[:k]]
 
 
+def nearest(text, index, k):
+    # The k lines nearest in meaning to the text. Setups have no effect on the score.
+    items, vectors = index
+    sim = vectors @ embed([text])[0]
+    return [hit(items, i, score=round(float(sim[i]), 3), playable=items[i]["playable"])
+            for i in np.argsort(-sim)[:k]]
+
+
+def words(text):
+    # Lowercase words with one space around each, so " cat " does not match "catch".
+    # Apostrophes are removed, so "dont" matches "don't".
+    return " " + " ".join(re.findall(r"\w+", re.sub("['\u2018\u2019]", "", text.lower()))) + " "
+
+
+def keyword(text, index, k):
+    # Lines that contain all the words. Return (first k hits, number of matches).
+    # The lines with the words together and in order are first, then the shorter lines.
+    items, _ = index
+    phrase = words(text)
+    keys = [f" {w} " for w in phrase.split()]
+    if not keys:
+        return [], 0
+    found = []
+    for i, e in enumerate(items):
+        line = words(e["text"])
+        if all(w in line for w in keys):
+            found.append((phrase not in line, len(line), i))
+    found.sort()
+    return [hit(items, i, playable=items[i]["playable"]) for _, _, i in found[:k]], len(found)
+
+
 def hit(items, i, **extra):
     # One search result: line i of entries() with its setup line and extra fields.
     e = items[i]
