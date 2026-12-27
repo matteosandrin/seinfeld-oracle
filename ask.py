@@ -96,7 +96,7 @@ def answer(question, mode="line", candidates=None, bold=None, temp=None, min_wor
 
     log(f"{len(hits)} candidates:")
     for n, h in enumerate(hits, 1):
-        print(f"         {n:2d}. {h['speaker']}: {h.get('passage', h['text'])[:70]}  ({note(h)})", file=sys.stderr)
+        print(f"         {n:2d}. {h['speaker']}: {h['text'][:70]}  ({note(h)})", file=sys.stderr)
 
     if pick_step:
         log("Claude is choosing the best candidate")

@@ -29,8 +29,10 @@ def cut(video, start, end, out):
 
 def cut_line(rec):
     # rec has episode, line, clip_start and clip_end. Return the clip path.
+    # The clip of a passage has its times in the name, so it does not replace the full line.
     video = pipeline.find_video(rec["episode"])
-    out = ROOT / "data" / "clips" / f"{rec['episode']}_{rec['line']:03d}.mp4"
+    part = f"_{rec['clip_start']:.2f}-{rec['clip_end']:.2f}" if rec.get("passage") else ""
+    out = ROOT / "data" / "clips" / f"{rec['episode']}_{rec['line']:03d}{part}.mp4"
     cut(video, rec["clip_start"], rec["clip_end"], out)
     return out
 

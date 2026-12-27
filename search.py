@@ -8,9 +8,12 @@ import json
 import os
 import re
 import sys
+from itertools import groupby
 from pathlib import Path
 
 import numpy as np
+
+import pipeline
 
 ROOT = Path(__file__).parent
 LINES = ROOT / "data" / "lines"
@@ -69,12 +72,35 @@ def entries():
     return out
 
 
-def passages(text):
-    # The parts of a line: each sentence and each two adjacent sentences, but not the full line.
-    # One vector for a long line hides a famous sentence in it. Its parts have their own vectors.
-    parts = SENTENCE_END.split(text.strip())
-    found = parts + [f"{a} {b}" for a, b in zip(parts, parts[1:])]
-    return [p for p in dict.fromkeys(found) if len(p.split()) >= MIN_PASSAGE and p != text.strip()]
+def passages(items):
+    # The parts of each playable line: each sentence and each two adjacent sentences, but not
+    # the full line. One vector for a long line hides a famous sentence in it.
+    # Each passage has its own clip times. A passage with a weak audio match is not used.
+    found = {}
+    for ep, group in groupby(range(len(items)), key=lambda i: items[i]["episode"]):
+        group = list(group)
+        asr = json.loads((pipeline.DATA / "asr" / f"{ep}.json").read_text())
+        rms = np.load(pipeline.DATA / "loudness" / f"{ep}.npy")
+        # Pairs that start at sentence 0, 2, 4 and pairs that start at 1, 3, 5 overlap.
+        # Thus they need two alignments.
+        for size, first in ((1, 0), (2, 0), (2, 1)):
+            cuts = []  # (entry, text, number of sentences, True if it ends the line)
+            for i in group:
+                parts = SENTENCE_END.split(items[i]["text"].strip())
+                edges = sorted({0, *range(first, len(parts), size), len(parts)})
+                cuts += [(i, " ".join(parts[a:b]), b - a, b == len(parts))
+                         for a, b in zip(edges, edges[1:])]
+            cuts = [c for c in cuts if pipeline.tokens(c[1])]
+            timed, _ = pipeline.align([{"speaker": "", "text": c[1]} for c in cuts], asr, rms)
+            for (i, text, count, last), r in zip(cuts, timed):
+                e = items[i]
+                if (e["playable"] and count == size and text != e["text"].strip()
+                        and len(text.split()) >= MIN_PASSAGE
+                        and r["start"] is not None and r["coverage"] >= MIN_COVERAGE):
+                    found.setdefault((i, text), {
+                        "entry": i, "text": text, "clip_start": r["clip_start"],
+                        "clip_end": e["clip_end"] if last else r["clip_end"]})
+    return list(found.values())
 
 
 def build():
@@ -86,8 +112,7 @@ def build():
     with (INDEX / "entries.jsonl").open("w") as f:
         for e in items:
             f.write(json.dumps(e) + "\n")
-    parts = [{"entry": i, "text": p} for i, e in enumerate(items) if e["playable"]
-             for p in passages(e["text"])]
+    parts = passages(items)
     np.save(INDEX / "passage_vectors.npy", embed([p["text"] for p in parts]))
     with (INDEX / "passages.jsonl").open("w") as f:
         for p in parts:
@@ -103,7 +128,8 @@ def load():
 
 
 def load_passages():
-    # Return the passages and their vectors. "entry" is the index of the line in load().
+    # Return the passages with their clip times, and their vectors.
+    # "entry" is the index of the line in load().
     if not (INDEX / "passages.jsonl").exists():
         sys.exit("No passages found. Run search.py --build first.")
     parts = [json.loads(x) for x in (INDEX / "passages.jsonl").read_text().splitlines()]

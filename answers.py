@@ -67,8 +67,8 @@ def write(question):
 
 
 def load():
-    # Return all lines, then the line indexes, texts and vectors to compare.
-    # The texts are the candidate lines and their passages.
+    # Return all lines, then the line indexes, passages and vectors to compare.
+    # The candidate lines are first. Their passage is None. Then come the passages of these lines.
     lines, vectors = line_search.load()
     kept = {p.stem: {json.loads(x)["line"] for x in p.read_text().splitlines()}
             for p in questions.QUESTIONS.glob("*.jsonl")}
@@ -78,31 +78,33 @@ def load():
     parts, part_vectors = line_search.load_passages()
     keep = [n for n, p in enumerate(parts) if p["entry"] in allowed]
     return (lines, ids + [parts[n]["entry"] for n in keep],
-            [lines[i]["text"] for i in ids] + [parts[n]["text"] for n in keep],
+            [None] * len(ids) + [parts[n] for n in keep],
             np.concatenate([vectors[ids], part_vectors[keep]]))
 
 
 def search(answers, index, k=10):
     # Take the best line of each answer, then the second best of each, and so on.
     # Thus each joke gets an equal part of the k candidates.
-    lines, ids, texts, vectors = index
+    lines, ids, parts, vectors = index
     sim = (line_search.embed(answers) @ vectors.T).round(3)
-    # When two scores are equal, the shorter line is first, because its clip has less other speech.
-    length = np.array([len(lines[i]["text"]) for i in ids])
-    ranked = [iter(np.lexsort((length, -s))) for s in sim]
+    # When two scores are equal, a full line is before a passage, because its clip has cleaner ends.
+    ranked = [iter(np.argsort(-s, kind="stable")) for s in sim]
     out, seen = [], set()
     while len(out) < k:
         before = len(out)
         for a, answer in enumerate(answers):
             for n in ranked[a]:
                 # Use each line one time, and the same words in two lines one time.
-                keys = {ids[n], line_search.words(texts[n]), line_search.words(lines[ids[n]]["text"])}
+                line = lines[ids[n]]
+                part = parts[n] or line
+                keys = {ids[n], line_search.words(part["text"]), line_search.words(line["text"])}
                 if keys & seen:
                     continue
                 seen |= keys
-                part = {"passage": texts[n]} if texts[n] != lines[ids[n]]["text"] else {}
-                out.append(line_search.hit(lines, ids[n], score=round(float(sim[a, n]), 3),
-                                           matched=answer, **part))
+                # For a passage, the text and the clip are only the matched part of the line.
+                out.append({**line_search.hit(lines, ids[n], score=round(float(sim[a, n]), 3),
+                                              matched=answer, passage=parts[n] is not None),
+                            **{f: part[f] for f in ("text", "clip_start", "clip_end")}})
                 break
             if len(out) == k:
                 break
