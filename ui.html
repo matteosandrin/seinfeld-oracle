@@ -73,7 +73,38 @@ function syncMode() {
   f.blend.disabled = f.pool.disabled = !f.rerank.checked;
   syncCli();
 }
-f.onchange = f.oninput = syncMode; syncMode();
+
+// Keep the inputs in the URL, so a reload does not lose them. Omit the default values.
+const inputs = [...f.elements].filter(el => el.name);
+
+function saveUrl() {
+  const q = new URLSearchParams();
+  for (const el of inputs) {
+    if (el.type === "radio") { if (el.checked && !el.defaultChecked) q.set(el.name, el.value); }
+    else if (el.type === "checkbox") { if (el.checked !== el.defaultChecked) q.set(el.name, +el.checked); }
+    else if (el.value) q.set(el.name, el.value);
+  }
+  history.replaceState(null, "", location.pathname + (q.size ? "?" + q : ""));
+}
+
+function loadUrl() {
+  const q = new URLSearchParams(location.search);
+  for (const el of inputs) {
+    if (!q.has(el.name)) continue;
+    const value = q.get(el.name);
+    if (el.type === "radio") { if (el.value === value) el.checked = true; }
+    else if (el.type === "checkbox") el.checked = value === "1";
+    else el.value = value;
+  }
+}
+
+let saveTimer;
+f.onchange = f.oninput = () => {
+  syncMode();
+  // Wait for a pause in the typing. Safari blocks more than 100 URL changes in 30 s.
+  clearTimeout(saveTimer); saveTimer = setTimeout(saveUrl, 300);
+};
+loadUrl(); syncMode();
 
 function log(line) {
   // Stay at the bottom only if the user did not scroll up.

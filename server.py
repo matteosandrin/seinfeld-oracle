@@ -66,7 +66,9 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         # Serve only the pages and the clips.
-        self.path = {"/": "/ui.html", "/search": "/search.html"}.get(self.path, self.path)
+        # The query string is for the page only. The server ignores it.
+        path = self.path.split("?")[0]
+        self.path = {"/": "/ui.html", "/search": "/search.html"}.get(path, path)
         if self.path not in ("/ui.html", "/search.html") and not self.path.startswith("/data/clips/"):
             return self.send_error(404)
         super().do_GET()
