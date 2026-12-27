@@ -41,7 +41,9 @@ the meaning and the subject. Do not make all of them negative.
 - Write spoken dialogue: one sentence, or two very short ones, 3 to 15 words in total.
 - Use plain, common words. An answer that depends on a rare object, a modern product, or a \
 detail that only this person has will match no line.
-- Do not quote known lines from the show, and do not use the names of its characters.
+- If an iconic Seinfeld line could be a funny answer, you must include it as one of the 6, word \
+for word. It can break the length and word rules above.
+- In the other answers, do not use the names of the show's characters.
 - Do not repeat what the person typed."""
 
 SCHEMA = {
