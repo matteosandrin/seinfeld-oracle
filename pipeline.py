@@ -146,6 +146,14 @@ def parse_script(page):
     return lines
 
 
+def drop_copies(lines):
+    # Some pages have the full script two or more times. Keep the first copy.
+    for n in range(MIN_LINES, len(lines) // 2 + 1):
+        if lines[n:n + MIN_LINES] == lines[:MIN_LINES]:
+            return lines[:n]
+    return lines
+
+
 def parse_body(body):
     lines = []
     prev = None  # The speech that the next paragraph can continue.
@@ -301,6 +309,7 @@ def process(video):
     for n, url in enumerate(script_urls(title)):
         page = fetch(url, DATA / "scripts" / (f"{ep}_{n + 1}.html" if n else f"{ep}.html"))
         lines += parse_script(page)
+    lines = drop_copies(lines)
     if not lines:
         sys.exit(f"No lines found in the script of {ep}")
     words = transcribe(video, DATA / "asr" / f"{ep}.json")
