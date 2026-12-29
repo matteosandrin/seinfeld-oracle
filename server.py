@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Small web UI to try the search modes and see the clips.
-# The main mode is "answers" (funny answers). The other modes of /ask are deprecated.
+# The main mode is "answers". "library" is the other good mode. The others are deprecated.
 # Usage: .venv/bin/python server.py, then open http://localhost:8000 (or the port in PORT)
 # One request at a time. The indexes and models stay in memory.
 # The server restarts when a .py file changes. Then the models load again.
@@ -47,7 +47,8 @@ def ask(req, send):
         num("bold", float), num("temp", float), num("min_words", int),
         # Go back to the default frame when the field is empty.
         (req.get("frame") or DEFAULT_FRAME) if lm else None, req.get("pick", True),
-        req.get("rerank", False), num("blend", float), num("pool", int))
+        req.get("rerank", False), num("blend", float), num("pool", int),
+        req.get("only_library", True))
     send({"hits": hits, "picks": [hits.index(a) for a in answers]})
 
 

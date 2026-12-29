@@ -7,6 +7,7 @@
   <p>Mode:
     <!-- "answers" is the main mode. -->
     <label><input type="radio" name="mode" value="answers" checked> funny answers</label>
+    <label><input type="radio" name="mode" value="library"> library</label>
     <!-- Deprecated modes: "line", "generated" and "lm". Do not add features to them. -->
     <label><input type="radio" name="mode" value="line"> line search</label>
     <label><input type="radio" name="mode" value="generated"> written questions</label>
@@ -14,6 +15,7 @@
   <p>Candidates: <input name="k" type="number" placeholder="30" min="1" style="width:4em"> (empty = default)
     <label><input name="pick" type="checkbox" checked> Claude picks the best 1</label></p>
   <fieldset data-mode="answers"><legend>Funny answers</legend>
+    <label><input name="only_library" type="checkbox" checked> search only the funny lines in the library</label><br>
     <label><input name="rerank" type="checkbox"> the local LM sorts the nearest lines again</label><br>
     blend <input name="blend" type="number" step="0.1" min="0" max="1" placeholder="0.5" style="width:4em">
     (0 = sort by similarity to the written answers, 1 = sort by the local LM)<br>
@@ -49,8 +51,10 @@ function syncCli() {
   // Deprecated modes: line, generated and lm.
   if (m === "line") args.push("--line");
   if (m === "generated") args.push("--generated");
-  // Main mode. It is the default of ask.py, so it has no flag.
+  if (m === "library") args.push("--library");
+  // The main mode, answers, is the default of ask.py, so it has no flag.
   if (m === "answers") {
+    if (!f.only_library.checked) args.push("--no-only-library");
     if (f.rerank.checked) {
       args.push("--rerank");
       if (f.blend.value) args.push("--blend " + f.blend.value);
@@ -73,7 +77,7 @@ function syncMode() {
   // Show only the parameters of the selected mode. A disabled fieldset sends no values.
   for (const box of document.querySelectorAll("fieldset[data-mode]"))
     box.hidden = box.disabled = box.dataset.mode !== f.mode.value;
-  f.k.placeholder = f.mode.value === "lm" ? 40 : 30;
+  f.k.placeholder = {library: 12, lm: 40}[f.mode.value] || 30;
   // blend and pool have an effect only with the local LM sort.
   f.blend.disabled = f.pool.disabled = !f.rerank.checked;
   syncCli();
@@ -149,6 +153,7 @@ async function play(hit) {
 }
 
 function note(h) {
+  if (h.grade) return h.grade;
   if (h.matched) return ("fit" in h ? `fit ${h.fit} ` : "") + `matched "${h.matched}"`;
   if (h.kind) return h.kind;
   return "via " + (h.setup_score >= h.line_score ? "setup" : "line");
@@ -159,6 +164,7 @@ f.onsubmit = async e => {
   const body = Object.fromEntries(new FormData(f));
   body.pick = f.pick.checked;
   body.rerank = f.rerank.checked;
+  body.only_library = f.only_library.checked;
   // Clear the results of the last question.
   status.textContent = "thinking..."; list.innerHTML = ""; lineBox.textContent = ""; logBox.textContent = "";
   v.pause(); v.removeAttribute("src"); v.load(); v.hidden = true;
@@ -170,7 +176,7 @@ f.onsubmit = async e => {
       const rank = picks.indexOf(i);
       li.innerHTML = (rank >= 0 ? `<b>[pick ${rank + 1}]</b> ` : "") +
         (h.setup ? `<small>${h.setup_speaker}: ${h.setup}</small><br>` : "") +
-        `${h.speaker}: ${h.text} <small>(${h.score} ${note(h)}, ${h.episode} line ${h.line})</small> `;
+        `${h.speaker}: ${h.text} <small>(${h.score ?? ""} ${note(h)}, ${h.episode} line ${h.line})</small> `;
       const b = document.createElement("button");
       b.textContent = "play"; b.onclick = () => play(h);
       li.append(b); list.append(li);

@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 # Ask a question and get a clip from the show as the answer.
-# Usage: .venv/bin/python ask.py [--answers | --line | --generated | --lm] [--candidates N] [--no-pick] "Should I quit my job?"
+# Usage: .venv/bin/python ask.py [--answers | --library | --line | --generated | --lm] [--candidates N] [--no-pick] "Should I quit my job?"
 # Each mode has more options. See --help.
 # --answers:   THE MAIN MODE, and the default. Claude writes funny answers, then search
-#              the lines nearest to them.
+#              the lines nearest to them. It searches only the lines in the library
+#              (library.py). With --no-only-library, it searches all the lines.
 #              With --rerank, a local language model then scores how well these lines
 #              reply. The sort uses this score and the similarity together. Tune it with
 #              --blend and --pool.
+# --library:   Claude reads all the lines in the library and returns the funniest replies.
 # --line:      DEPRECATED. Search the lines and their setups by meaning.
 # --generated: DEPRECATED. Search the questions written by questions.py.
 # --lm:        DEPRECATED. A local language model ranks the lines as continuations.
@@ -24,7 +26,9 @@ import cut_clips
 import pick
 import search
 
-CANDIDATES = 30  # search hits given to the pick step (--lm: 40, from continuation.py)
+# Search hits given to the pick step.
+# --library uses 12 (SHORTLIST in library.py) and --lm uses 40 (continuation.py).
+CANDIDATES = 30
 START = time.time()
 _index = {}  # loaded indexes, kept for the next answer() in the same process
 
@@ -36,6 +40,8 @@ def log(message):
 
 def note(hit):
     # The reason a candidate was found. It is different for each search mode.
+    if "grade" in hit:
+        return hit["grade"]
     if "matched" in hit:
         fit = f"fit {hit['fit']:+.2f}, " if "fit" in hit else ""
         return f"{fit}{hit['score']:.2f} matched \"{hit['matched']}\""
@@ -51,8 +57,9 @@ def load(key, loader):
 
 
 def answer(question, mode="answers", candidates=None, bold=None, temp=None, min_words=None,
-           frame=None, pick_step=True, rerank=False, blend=None, pool=None):
-    # Search and pick. Return (hits, answers). "answers" (funny answers) is the main mode.
+           frame=None, pick_step=True, rerank=False, blend=None, pool=None,
+           only_library=True):
+    # Search and pick. Return (hits, answers). "answers" is the main mode.
     # The modes "line", "generated" and "lm" are deprecated. Do not add features to them.
     # The server also uses this function, so it shows the same log.
     global START
@@ -76,10 +83,16 @@ def answer(question, mode="answers", candidates=None, bold=None, temp=None, min_
         index = load("generated", questions.load)
         log(f"comparing the question with {len(index[0])} written questions")
         hits = questions.search(question, index, k=k)
+    elif mode == "library":
+        import library
+        log("mode: library. Loading the lines")
+        index = load("library", library.load)
+        log(f"Claude is reading {len(index)} lines")
+        hits = library.search(question, index, candidates or library.SHORTLIST)
     elif mode == "answers":  # main mode
         import answers as funny
         log("mode: funny answers. Loading the index")
-        index = load("answers", funny.load)
+        index = load(("answers", only_library), lambda: funny.load(only_library))
         log("Claude is writing funny answers")
         written = funny.write(question)
         for a in written:
@@ -113,6 +126,8 @@ def answer(question, mode="answers", candidates=None, bold=None, temp=None, min_
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Ask a question, get a Seinfeld clip.")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--library", action="store_true",
+                      help="Claude reads all the funny lines of the show")
     mode.add_argument("--answers", action="store_true",
                       help="search the lines nearest to funny answers from Claude (default)")
     # The modes below are deprecated.
@@ -123,25 +138,30 @@ if __name__ == "__main__":
     parser.add_argument("--temp", type=float, help="--lm only: 0 = same candidates each time")
     parser.add_argument("--min-words", type=int, help="--lm only: ignore the lines with fewer words")
     parser.add_argument("--frame", help="--lm only: scene text before the question (rescores all lines)")
+    parser.add_argument("--only-library", action=argparse.BooleanOptionalAction,
+                        help="--answers only: search only the funny lines in the library (default: on)")
     parser.add_argument("--rerank", action="store_true",
                         help="--answers only: sort the nearest lines again with the language model")
     parser.add_argument("--blend", type=float,
                         help="--rerank only: 0 = sort by similarity, 1 = sort by the language model")
     parser.add_argument("--pool", type=int,
                         help="--rerank only: nearest lines that the language model scores")
-    parser.add_argument("--candidates", type=int, help=f"search hits for the pick step (default {CANDIDATES})")
+    parser.add_argument("--candidates", type=int, help=f"search hits for the pick step (default {CANDIDATES}, --library 12)")
     parser.add_argument("--no-pick", action="store_true", help="skip Claude, use the first search hits")
     parser.add_argument("question")
     args = parser.parse_args()
     if (args.bold, args.temp, args.min_words, args.frame) != (None,) * 4 and not args.lm:
         parser.error("--bold, --temp, --min-words and --frame work only with --lm")
-    name = next((m for m in ("line", "generated", "lm") if getattr(args, m)), "answers")
+    name = next((m for m in ("library", "line", "generated", "lm") if getattr(args, m)), "answers")
     if args.rerank and name != "answers":
         parser.error("--rerank works only with --answers")
+    if args.only_library is not None and name != "answers":
+        parser.error("--only-library works only with --answers")
     if (args.blend, args.pool) != (None, None) and not args.rerank:
         parser.error("--blend and --pool work only with --rerank")
     _, answers = answer(args.question, name, args.candidates, args.bold, args.temp, args.min_words,
-                        args.frame, not args.no_pick, args.rerank, args.blend, args.pool)
+                        args.frame, not args.no_pick, args.rerank, args.blend, args.pool,
+                        args.only_library is not False)
 
     for n, a in enumerate(answers, 1):
         print(f"{n}. {a['speaker']}: {a['text']}  ({a['episode']} line {a['line']})")

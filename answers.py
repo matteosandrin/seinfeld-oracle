@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-# THE MAIN MODE of ask.py: Claude writes funny answers to a question or any other statement.
+# THE MAIN MODE of ask.py. By default, ask.py searches only the lines that library.py kept.
+# Claude writes funny answers to a question or any other statement.
 # The search then finds the lines of the show that are nearest to each answer.
 # Try it: .venv/bin/python answers.py "Should I quit my job?"
 # The candidate lines are the lines that questions.py kept as good answers. For an episode
@@ -15,6 +16,7 @@ import numpy as np
 
 import claude_cli
 import continuation
+import library
 import questions
 import search as line_search
 
@@ -66,16 +68,25 @@ def write(question):
     return found[:ANSWERS]
 
 
-def load():
+def load(only_library=False):
     # Return all lines, then the line indexes, passages and vectors to compare.
     # The candidate lines are first. Their passage is None. Then come the passages of these lines.
+    # only_library: the candidates are only the lines and passages that library.py kept.
     lines, vectors = line_search.load()
+    parts, part_vectors = line_search.load_passages()
+    if only_library:
+        funny = {(h["episode"], h["line"], h["text"]) for h in library.load()}
+        key = lambda e, text: (e["episode"], e["line"], text)
+        ids = [i for i, e in enumerate(lines) if key(e, e["text"]) in funny]
+        keep = [n for n, p in enumerate(parts) if key(lines[p["entry"]], p["text"]) in funny]
+        return (lines, ids + [parts[n]["entry"] for n in keep],
+                [None] * len(ids) + [parts[n] for n in keep],
+                np.concatenate([vectors[ids], part_vectors[keep]]))
     kept = {p.stem: {json.loads(x)["line"] for x in p.read_text().splitlines()}
             for p in questions.QUESTIONS.glob("*.jsonl")}
     ids = [i for i, e in enumerate(lines) if e["playable"]
            and (e["episode"] not in kept or e["line"] in kept[e["episode"]])]
     allowed = set(ids)
-    parts, part_vectors = line_search.load_passages()
     keep = [n for n, p in enumerate(parts) if p["entry"] in allowed]
     return (lines, ids + [parts[n]["entry"] for n in keep],
             [None] * len(ids) + [parts[n] for n in keep],
