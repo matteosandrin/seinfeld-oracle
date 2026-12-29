@@ -6,6 +6,7 @@
 # This computer does the rest. Stop it with Ctrl+C at any time: it then indexes the finished
 # episodes. Start it again to continue.
 
+import os
 import shlex
 import subprocess
 import sys
@@ -15,13 +16,16 @@ from pathlib import Path
 import pipeline
 import search
 
-HOST = "mini"  # ssh name
-FFMPEG = "/usr/local/bin/ffmpeg"  # on HOST
+# ssh name of the computer with the drive. Empty: read the drive on this computer.
+HOST = os.environ.get("SEINFELD_HOST", "mini")
+FFMPEG = "/usr/local/bin/ffmpeg" if HOST else "ffmpeg"
 AUDIO = pipeline.DATA / "audio"
 AHEAD = 5  # audio files to keep ready for the speech recognition
 
 
 def ssh(args, **kw):
+    if not HOST:
+        return subprocess.run(args, check=True, **kw)
     cmd = " ".join(shlex.quote(str(a)) for a in args)
     return subprocess.run(["ssh", "-o", "BatchMode=yes", HOST, cmd], check=True, **kw)
 
@@ -43,6 +47,9 @@ if __name__ == "__main__":
     # SHARE has the same path on HOST and on this computer.
     found = ssh(["find", pipeline.SHARE, "-name", "*.mkv"], capture_output=True, text=True).stdout
     videos = {pipeline.episode_info(v)[0]: v for v in map(Path, sorted(found.splitlines()))}
+    # Files in episodes/ replace the files on the drive, the same as in find_video.
+    if not HOST:
+        videos |= {pipeline.episode_info(v)[0]: v for v in pipeline.VIDEOS.glob("*.mkv")}
     todo = sys.argv[1:] or [ep for ep in videos if not (search.LINES / f"{ep}.jsonl").exists()]
     AUDIO.mkdir(parents=True, exist_ok=True)
     failed = []

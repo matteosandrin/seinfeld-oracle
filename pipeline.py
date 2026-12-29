@@ -7,6 +7,7 @@
 import difflib
 import html
 import json
+import os
 import re
 import subprocess
 import sys
@@ -21,7 +22,10 @@ MODEL = "mlx-community/whisper-large-v3-turbo"
 DATA = Path(__file__).parent / "data"
 VIDEOS = Path(__file__).parent / "episodes"
 # All episodes, on the shared drive. Slow to read, so remote.py gets only the audio.
-SHARE = Path("/Volumes/Storage/Video/TV/Seinfeld (1989) Season 1-9 (1080p x265 10bit AAC 2.0)")
+# Set SEINFELD_SHARE if the drive has a different path on this computer.
+SHARE = Path(os.environ.get(
+    "SEINFELD_SHARE",
+    "/Volumes/Storage/Video/TV/Seinfeld (1989) Season 1-9 (1080p x265 10bit AAC 2.0)"))
 MAX_PAUSE = 1.0  # seconds
 # Clip room before and after a line, and the gap kept to adjacent speech.
 LEAD, TAIL, GUARD = 0.25, 1.5, 0.05  # seconds

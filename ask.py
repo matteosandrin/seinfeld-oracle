@@ -142,6 +142,9 @@ if __name__ == "__main__":
         print(f"{n}. {a['speaker']}: {a['text']}  ({a['episode']} line {a['line']})")
     log(f"cutting the clip {answers[0]['clip_start']}-{answers[0]['clip_end']}s of {answers[0]['episode']}")
     out = cut_clips.cut_line(answers[0])
-    log(f"opening {out.relative_to(cut_clips.ROOT)}")
-    # Play the clip in the default video player (macOS).
-    subprocess.run(["open", str(out)], check=True)
+    if sys.platform == "darwin":
+        log(f"opening {out.relative_to(cut_clips.ROOT)}")
+        # Play the clip in the default video player.
+        subprocess.run(["open", str(out)], check=True)
+    else:
+        print(out)

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Small web UI to try the search modes and see the clips.
-# Usage: .venv/bin/python server.py, then open http://localhost:8000
+# Usage: .venv/bin/python server.py, then open http://localhost:8000 (or the port in PORT)
 # One request at a time. The indexes and models stay in memory.
 # The server restarts when a .py file changes. Then the models load again.
 
@@ -19,7 +19,7 @@ import cut_clips
 import search
 
 ROOT = Path(__file__).parent
-PORT = 8000
+PORT = int(os.environ.get("PORT", 8000))
 DEFAULT_FRAME = continuation.FRAME
 
 

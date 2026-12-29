@@ -1,3 +1,5 @@
 mlx-whisper
 sentence-transformers
 mlx-lm
+mlx[cpu]; sys_platform == "linux"
+imageio-ffmpeg; sys_platform == "linux"
