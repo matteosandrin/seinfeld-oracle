@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 # Search index of dialogue lines.
+# DEPRECATED as an ask.py mode (--line). The main mode is answers.py.
+# Do not delete this file: answers.py and the /search page use this index.
 # Build:  .venv/bin/python search.py --build
 # Search: .venv/bin/python search.py "Should I quit my job?"
 # A line is a good answer if it or the line before it (its setup) matches the question.

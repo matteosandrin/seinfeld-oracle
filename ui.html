@@ -5,9 +5,11 @@
   <p><input name="question" size="60" placeholder="Should I quit my job?" required autofocus>
   <button>Ask</button> <a href="/search">Search the lines</a></p>
   <p>Mode:
-    <label><input type="radio" name="mode" value="line" checked> line search</label>
+    <!-- "answers" is the main mode. -->
+    <label><input type="radio" name="mode" value="answers" checked> funny answers</label>
+    <!-- Deprecated modes: "line", "generated" and "lm". Do not add features to them. -->
+    <label><input type="radio" name="mode" value="line"> line search</label>
     <label><input type="radio" name="mode" value="generated"> written questions</label>
-    <label><input type="radio" name="mode" value="answers"> funny answers</label>
     <label><input type="radio" name="mode" value="lm"> local LM</label></p>
   <p>Candidates: <input name="k" type="number" placeholder="30" min="1" style="width:4em"> (empty = default)
     <label><input name="pick" type="checkbox" checked> Claude picks the best 1</label></p>
@@ -18,6 +20,7 @@
     pool <input name="pool" type="number" min="1" placeholder="300" style="width:4em">
     (nearest lines that the local LM scores; more lines = slower)
   </fieldset>
+  <!-- Deprecated mode. -->
   <fieldset data-mode="lm"><legend>Local LM</legend>
     bold <input name="bold" type="number" step="0.1" placeholder="1.0" style="width:4em">
     temp <input name="temp" type="number" step="0.1" placeholder="0.5" style="width:4em">
@@ -43,9 +46,11 @@ const sh = s => "'" + s.replace(/'/g, "'\\''") + "'";
 
 function syncCli() {
   const m = f.mode.value, args = [".venv/bin/python ask.py"];
+  // Deprecated modes: line, generated and lm.
+  if (m === "line") args.push("--line");
   if (m === "generated") args.push("--generated");
+  // Main mode. It is the default of ask.py, so it has no flag.
   if (m === "answers") {
-    args.push("--answers");
     if (f.rerank.checked) {
       args.push("--rerank");
       if (f.blend.value) args.push("--blend " + f.blend.value);

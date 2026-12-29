@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-# Experiment: Claude writes questions that each line is a funny answer to.
+# DEPRECATED as a search mode (ask.py --generated). The main mode is answers.py.
+# Do not delete this file: answers.py uses the lines that it kept.
+# Claude writes questions that each line is a funny answer to.
 # The search then compares the user question with these questions.
 # Generate: .venv/bin/python questions.py [episode ...]
 # With no arguments, it does all episodes that have no questions yet.

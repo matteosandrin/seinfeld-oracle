@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 # Ask a question and get a clip from the show as the answer.
-# Usage: .venv/bin/python ask.py [--generated | --answers | --lm] [--candidates N] [--no-pick] "Should I quit my job?"
+# Usage: .venv/bin/python ask.py [--answers | --line | --generated | --lm] [--candidates N] [--no-pick] "Should I quit my job?"
 # Each mode has more options. See --help.
-# Default:     search the lines and their setups by meaning.
-# --generated: search the questions written by questions.py (experiment).
-# --answers:   Claude writes funny answers, then search the lines nearest to them (experiment).
+# --answers:   THE MAIN MODE, and the default. Claude writes funny answers, then search
+#              the lines nearest to them.
 #              With --rerank, a local language model then scores how well these lines
 #              reply. The sort uses this score and the similarity together. Tune it with
 #              --blend and --pool.
-# --lm:        a local language model ranks the lines as continuations (experiment).
+# --line:      DEPRECATED. Search the lines and their setups by meaning.
+# --generated: DEPRECATED. Search the questions written by questions.py.
+# --lm:        DEPRECATED. A local language model ranks the lines as continuations.
 #              Tune it with --bold, --temp, --min-words and --frame
 #              (default frame: FRAME in continuation.py).
 # --no-pick:   skip the Claude step and use the first search hits.
@@ -49,14 +50,15 @@ def load(key, loader):
     return _index[key]
 
 
-def answer(question, mode="line", candidates=None, bold=None, temp=None, min_words=None,
+def answer(question, mode="answers", candidates=None, bold=None, temp=None, min_words=None,
            frame=None, pick_step=True, rerank=False, blend=None, pool=None):
-    # Search and pick. Return (hits, answers). mode is "line", "generated", "answers" or "lm".
+    # Search and pick. Return (hits, answers). "answers" (funny answers) is the main mode.
+    # The modes "line", "generated" and "lm" are deprecated. Do not add features to them.
     # The server also uses this function, so it shows the same log.
     global START
     START = time.time()
     k = candidates or CANDIDATES
-    if mode == "lm":
+    if mode == "lm":  # deprecated mode
         import continuation
         if frame:
             continuation.set_frame(frame)
@@ -68,13 +70,13 @@ def answer(question, mode="line", candidates=None, bold=None, temp=None, min_wor
         tuning = {n: v for n, v in (("bold", bold), ("temp", temp), ("min_words", min_words),
                                     ("k", candidates)) if v is not None}
         hits = continuation.search(question, index, **tuning)
-    elif mode == "generated":
+    elif mode == "generated":  # deprecated mode
         import questions
         log("mode: written questions. Loading the index")
         index = load("generated", questions.load)
         log(f"comparing the question with {len(index[0])} written questions")
         hits = questions.search(question, index, k=k)
-    elif mode == "answers":
+    elif mode == "answers":  # main mode
         import answers as funny
         log("mode: funny answers. Loading the index")
         index = load("answers", funny.load)
@@ -88,7 +90,7 @@ def answer(question, mode="line", candidates=None, bold=None, temp=None, min_wor
             blend = funny.BLEND if blend is None else blend
             log(f"the local language model scores the {len(hits)} nearest lines as replies (blend {blend})")
             hits = funny.rerank(question, hits, k, blend)
-    else:
+    else:  # deprecated mode: "line"
         log("mode: line search. Loading the index")
         index = load("line", search.load)
         log(f"comparing the question with {len(index[0])} lines")
@@ -111,9 +113,12 @@ def answer(question, mode="line", candidates=None, bold=None, temp=None, min_wor
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Ask a question, get a Seinfeld clip.")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--generated", action="store_true", help="search the written questions")
-    mode.add_argument("--answers", action="store_true", help="search the lines nearest to funny answers from Claude")
-    mode.add_argument("--lm", action="store_true", help="rank lines with the local language model")
+    mode.add_argument("--answers", action="store_true",
+                      help="search the lines nearest to funny answers from Claude (default)")
+    # The modes below are deprecated.
+    mode.add_argument("--line", action="store_true", help="deprecated: search the lines by meaning")
+    mode.add_argument("--generated", action="store_true", help="deprecated: search the written questions")
+    mode.add_argument("--lm", action="store_true", help="deprecated: rank lines with the local language model")
     parser.add_argument("--bold", type=float, help="--lm only: 0 = safe replies, 1 = specific replies")
     parser.add_argument("--temp", type=float, help="--lm only: 0 = same candidates each time")
     parser.add_argument("--min-words", type=int, help="--lm only: ignore the lines with fewer words")
@@ -130,11 +135,11 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if (args.bold, args.temp, args.min_words, args.frame) != (None,) * 4 and not args.lm:
         parser.error("--bold, --temp, --min-words and --frame work only with --lm")
-    if args.rerank and not args.answers:
+    name = next((m for m in ("line", "generated", "lm") if getattr(args, m)), "answers")
+    if args.rerank and name != "answers":
         parser.error("--rerank works only with --answers")
     if (args.blend, args.pool) != (None, None) and not args.rerank:
-        parser.error("--blend and --pool work only with --answers --rerank")
-    name = next((m for m in ("generated", "answers", "lm") if getattr(args, m)), "line")
+        parser.error("--blend and --pool work only with --rerank")
     _, answers = answer(args.question, name, args.candidates, args.bold, args.temp, args.min_words,
                         args.frame, not args.no_pick, args.rerank, args.blend, args.pool)
 

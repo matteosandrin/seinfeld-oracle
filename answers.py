@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Experiment: Claude writes funny answers to a question or any other statement.
+# THE MAIN MODE of ask.py: Claude writes funny answers to a question or any other statement.
 # The search then finds the lines of the show that are nearest to each answer.
 # Try it: .venv/bin/python answers.py "Should I quit my job?"
 # The candidate lines are the lines that questions.py kept as good answers. For an episode
