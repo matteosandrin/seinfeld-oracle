@@ -23,7 +23,8 @@ the candidate. It is not played.
 Choose the funniest candidate as the answer. It must sound like a direct reply to \
 what the person typed, and of the candidates that do, the one that gets the biggest \
 laugh is the best. A question needs an answer. Any other statement needs a reaction. \
-Short is good.
+Prefer longer lines, of about 10 words or more: they have more character than a short \
+reply. Choose a shorter line only if it is clearly funnier.
 
 A candidate is a bad answer if it only repeats what the person typed or asks it back, if it makes \
 sense only with knowledge of the scene, or if it is a fragment. A candidate that is \
