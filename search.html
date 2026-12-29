@@ -62,7 +62,7 @@ function show(h) {
   const info = [`${h.episode} line ${h.line}`];
   if ("score" in h) info.unshift(h.score);
   const timed = h.clip_start !== null;
-  // The 8 ball does not use these lines: long, more than one speaker, or a weak audio match.
+  // The oracle does not use these lines: long, more than one speaker, or a weak audio match.
   if (timed && !h.playable) info.push("clip can be long or not exact");
   add(li, "small", `(${info.join(", ")}) `);
   const b = add(li, "button", timed ? "play" : "no clip");

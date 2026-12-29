@@ -24,9 +24,9 @@ BLEND = 0.5  # part of the rerank score from the language model. The other part 
 TIMEOUT = 60  # seconds
 
 SYSTEM = """\
-You write answers for a Seinfeld "magic 8 ball". A person types something, and the site plays \
+You write answers for a "Seinfeld oracle". A person types something, and the site plays \
 one short line from the show as the answer. The person can type anything: a question, a \
-confession, a complaint, a boast, an opinion, a plan, a greeting, an insult to the 8 ball, or \
+confession, a complaint, a boast, an opinion, a plan, a greeting, an insult to the oracle, or \
 only one word. You do not choose the line. You write 6 funny answers, and a search by meaning \
 finds the real lines nearest to each one. So write answers that a character in the show could \
 plausibly have said.

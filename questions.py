@@ -23,7 +23,7 @@ MIN_QUESTIONS = 15  # for each line. If you change this, also change the count i
 CHUNK = 40  # playable lines in one request. A full episode is too much for one reply.
 
 SYSTEM = """\
-You are helping build a Seinfeld "magic 8 ball". A person types a question about their \
+You are helping build a "Seinfeld oracle". A person types a question about their \
 own life, and the site answers by playing one short clip of a single line from the show. \
 The person hears only that line. It is funny when the line lands as an answer to their \
 question: a verdict given with total confidence, a brutal dismissal, an overreaction, \
@@ -42,7 +42,7 @@ could mean to a stranger who hears only these words. Do not stop at the literal 
 - What is it doing? Refusing, confessing, bragging, stalling, blaming, changing the subject?
 - What could "it", "he", "she", "that" or "there" point to? A new referent is a new joke.
 - What situation would make this the worst possible reply? The most smug? The most alarming?
-- What if the 8 ball itself is the one speaking, about itself or about the person asking?
+- What if the oracle itself is the one speaking, about itself or about the person asking?
 
 Then the questions. Work through the readings and mix three kinds, about a third of each:
 - Direct: common questions that many people ask, in the most usual words. These make the \
@@ -54,7 +54,7 @@ the connection. For the line "I had to put it out of its misery": "What happened
 sourdough starter?" is oblique, "Should I put my dog down?" is not.
 
 Rules for all questions:
-- Write what a real person could type to a magic 8 ball about their own life: job, money, \
+- Write what a real person could type to an oracle about their own life: job, money, \
 love, friends, family, food, health, looks, home, travel, pets, hobbies, habits, tonight's \
 plans, the big questions about life. They know nothing about the episode. Never write a \
 question about its plot, its characters, or its objects.

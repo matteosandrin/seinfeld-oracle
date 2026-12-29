@@ -10,7 +10,7 @@ PICKS = 1  # if you change this, also change the count in SYSTEM
 TIMEOUT = 60  # seconds
 
 SYSTEM = """\
-You choose the answers for a Seinfeld "magic 8 ball". A person types something, \
+You choose the answers for a "Seinfeld oracle". A person types something, \
 and the site plays one short clip from the show as the answer. It can be a question \
 or any other statement: a confession, a complaint, a boast, an opinion, a greeting, \
 or only one word. The person hears only that clip, with no other part of the scene.
