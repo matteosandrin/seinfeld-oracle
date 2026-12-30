@@ -1,0 +1,131 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Seinfeld oracle: vote</title>
+<style>
+  #question { font-size: 2em; margin: 0.3em 0; }
+  #clips { display: flex; flex-wrap: wrap; gap: 1em; }
+  #clips video { width: 480px; max-width: 100%; display: block; background: black; aspect-ratio: 16/9; }
+  #clips > div { width: 480px; max-width: 100%; }
+  #clips p { font-size: 1.2em; margin: 0.4em 0; }
+  #buttons button { font-size: 1.3em; margin: 0.6em 0.6em 0 0; }
+</style>
+<form id="f" hidden>
+  <p>Your name: <input name="voter" maxlength="40" required> <button>Start</button></p>
+</form>
+<div id="main" hidden>
+  <p>A person types this to the oracle, and one clip plays as the reply. Which reply is funnier?</p>
+  <p id="question"></p>
+  <div id="clips">
+    <div>A<video id="a" controls playsinline></video><p id="line-a"></p></div>
+    <div>B<video id="b" controls playsinline></video><p id="line-b"></p></div>
+  </div>
+  <p id="buttons">
+    <button data-winner="a">A is funnier</button>
+    <button data-winner="b">B is funnier</button>
+    <button data-winner="none">Both bad</button></p>
+  <p>Keys: <kbd>1</kbd> play A, <kbd>2</kbd> play B, <kbd>a</kbd> A is funnier,
+    <kbd>b</kbd> B is funnier, <kbd>x</kbd> both bad.</p>
+</div>
+<p id="status" role="status"></p>
+<p id="who" hidden>Voter: <span id="name"></span> <button id="change">change</button></p>
+<script>
+const $ = id => document.getElementById(id);
+const f = $("f"), status = $("status"), videos = {a: $("a"), b: $("b")};
+const buttons = [...document.querySelectorAll("#buttons button")];
+let voter = localStorage.getItem("voter"), pair = null, busy = false, heard = new Set();
+
+async function post(path, body) {
+  const r = await fetch(path, {method: "POST", body: JSON.stringify(body)});
+  const msg = JSON.parse(await r.text());
+  if (msg.error) throw new Error(msg.error);
+  return msg;
+}
+
+async function load(url) {
+  // Get the full file first. A video element can keep the connection open and block the server.
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`cannot load a clip (${r.status})`);
+  return URL.createObjectURL(await r.blob());
+}
+
+function sync() {
+  for (const b of buttons) b.disabled = busy || !pair;
+}
+
+function play(side) {
+  if (!pair || busy) return;
+  videos[side].currentTime = 0;
+  // The browser can block the sound before the first click. Then the person starts the clip.
+  videos[side].play().catch(() => {});
+}
+
+async function show(reply) {
+  const next = reply.pair;
+  $("main").hidden = !next;
+  if (!next) {
+    pair = null;
+    status.textContent = reply.total ? `You voted on all ${reply.total} pairs. Thank you!`
+      : "No pairs found. Run eval/vote_pairs.py first.";
+    return;
+  }
+  status.textContent = "loading...";
+  const urls = {a: await load(next.a.url), b: await load(next.b.url)};
+  $("question").textContent = next.question;
+  for (const side of "ab") {
+    URL.revokeObjectURL(videos[side].src);
+    videos[side].src = urls[side];
+    $("line-" + side).textContent = next[side].line;
+  }
+  pair = next; heard = new Set();
+  status.textContent = `Pair ${reply.done + 1} of ${reply.total}`;
+}
+
+async function step(path, body) {
+  // One request at a time, so a double press is not two votes.
+  busy = true; sync();
+  for (const v of Object.values(videos)) v.pause();
+  let ok = false;
+  try { await show(await post(path, {voter, ...body})); ok = true; }
+  catch (e) { status.textContent = e.message; }
+  busy = false; sync();
+  if (ok) play("a");
+}
+
+function vote(winner) {
+  if (!busy && pair) step("/vote", {pair: pair.id, winner});
+}
+
+for (const side of "ab") {
+  const other = side === "a" ? "b" : "a";
+  videos[side].onplay = () => videos[other].pause();
+  videos[side].onended = () => {
+    heard.add(side);
+    if (!heard.has(other)) play(other);
+  };
+}
+for (const b of buttons) b.onclick = () => vote(b.dataset.winner);
+
+document.onkeydown = e => {
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.target.tagName === "INPUT") return;
+  const key = e.key.toLowerCase();
+  if (key === "1") play("a");
+  else if (key === "2") play("b");
+  else if (key === "a" || key === "b") vote(key);
+  else if (key === "x") vote("none");
+};
+
+function start() {
+  f.hidden = !!voter; $("who").hidden = !voter; $("name").textContent = voter || "";
+  if (voter) step("/pair", {});
+}
+f.onsubmit = e => {
+  e.preventDefault();
+  voter = f.voter.value.trim();
+  if (!voter) return;
+  localStorage.setItem("voter", voter);
+  start();
+};
+$("change").onclick = () => { localStorage.removeItem("voter"); location.reload(); };
+sync(); start();
+</script>

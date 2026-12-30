@@ -18,10 +18,12 @@ import ask as cli
 import continuation
 import cut_clips
 import search
+import votes
 
 ROOT = Path(__file__).parent
 PORT = int(os.environ.get("PORT", 8000))
 DEFAULT_FRAME = continuation.FRAME
+PAGES = {"/": "/ui.html", "/search": "/search.html", "/vote": "/vote.html"}
 
 
 class Stream(io.TextIOBase):
@@ -63,6 +65,9 @@ def find(req, send):
 
 
 class Handler(SimpleHTTPRequestHandler):
+    # Chrome opens spare connections that send nothing. Without a limit, one blocks the server.
+    timeout = 3  # seconds
+
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=str(ROOT), **kw)
 
@@ -70,14 +75,16 @@ class Handler(SimpleHTTPRequestHandler):
         # Serve only the pages and the clips.
         # The query string is for the page only. The server ignores it.
         path = self.path.split("?")[0]
-        self.path = {"/": "/ui.html", "/search": "/search.html"}.get(path, path)
-        if self.path not in ("/ui.html", "/search.html") and not self.path.startswith("/data/clips/"):
+        self.path = PAGES.get(path, path)
+        # Check the real path, because "/data/clips/../votes.jsonl" is not a clip.
+        file = Path(self.translate_path(self.path))
+        if self.path not in PAGES.values() and ROOT / "data" / "clips" not in file.parents:
             return self.send_error(404)
         super().do_GET()
 
     def do_POST(self):
         # Reply with one JSON object on each line. /ask sends its log lines first.
-        if self.path not in ("/ask", "/clip", "/search"):
+        if self.path not in ("/ask", "/clip", "/search", "/pair", "/vote"):
             return self.send_error(404)
         req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         self.send_response(200)
@@ -94,6 +101,10 @@ class Handler(SimpleHTTPRequestHandler):
                     ask(req, send)
             elif self.path == "/search":
                 find(req, send)
+            elif self.path == "/pair":
+                send(votes.next_pair(req))
+            elif self.path == "/vote":
+                send(votes.vote(req))
             else:
                 out = cut_clips.cut_line(req)
                 send({"url": f"/{out.relative_to(ROOT)}?t={time.time():.0f}"})
