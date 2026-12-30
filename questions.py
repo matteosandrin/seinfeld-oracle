@@ -5,7 +5,7 @@
 # The search then compares the user question with these questions.
 # Generate: .venv/bin/python questions.py [episode ...]
 # With no arguments, it does all episodes that have no questions yet.
-# Uses the local Claude Code CLI (claude -p), not the API.
+# Uses the local Claude Code CLI or Codex CLI (see llm.py), not the API.
 
 import json
 import sys
@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
-import claude_cli
+import llm
 import search as line_search
 
 ROOT = Path(__file__).parent
@@ -114,10 +114,10 @@ def generate(ep):
     items = []
     for i in range(0, len(playable), CHUNK):
         part = playable[i:i + CHUNK]
-        reply = claude_cli.ask(SYSTEM, f"{script}\n\nWork on lines {part[0]} to {part[-1]} only.",
-                               SCHEMA, effort="high")
+        reply = llm.ask(SYSTEM, f"{script}\n\nWork on lines {part[0]} to {part[-1]} only.",
+                        SCHEMA, effort="high")
         if reply is None:
-            sys.exit(f"{ep}: claude gave no usable reply for lines {part[0]} to {part[-1]}")
+            sys.exit(f"{ep}: {llm.name()} gave no usable reply for lines {part[0]} to {part[-1]}")
         items += [r for r in reply["lines"] if r["line"] in part]
 
     # Write only after all requests are good, so a failure keeps the old file.

@@ -48,7 +48,7 @@ def ask(req, send):
         # Go back to the default frame when the field is empty.
         (req.get("frame") or DEFAULT_FRAME) if lm else None, req.get("pick", True),
         req.get("rerank", False), num("blend", float), num("pool", int),
-        req.get("only_library", True))
+        req.get("only_library", True), req.get("provider"))
     send({"hits": hits, "picks": [hits.index(a) for a in answers]})
 
 

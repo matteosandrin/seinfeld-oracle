@@ -14,9 +14,9 @@ import sys
 
 import numpy as np
 
-import claude_cli
 import continuation
 import library
+import llm
 import questions
 import search as line_search
 
@@ -60,11 +60,11 @@ SCHEMA = {
 
 
 def write(question):
-    reply = claude_cli.ask(SYSTEM, f"<typed>\n{question}\n</typed>", SCHEMA,
-                           effort="low", timeout=TIMEOUT)
+    reply = llm.ask(SYSTEM, f"<typed>\n{question}\n</typed>", SCHEMA,
+                    effort="low", timeout=TIMEOUT)
     found = [a.strip() for a in (reply or {}).get("answers", []) if a.strip()]
     if not found:
-        sys.exit("claude wrote no answers. Try again.")
+        sys.exit(f"{llm.name()} wrote no answers. Try again.")
     return found[:ANSWERS]
 
 

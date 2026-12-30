@@ -14,8 +14,9 @@
 # --lm:        DEPRECATED. A local language model ranks the lines as continuations.
 #              Tune it with --bold, --temp, --min-words and --frame
 #              (default frame: FRAME in continuation.py).
-# --no-pick:   skip the Claude step and use the first search hits.
-# The pick step uses the local Claude Code CLI. No API key is necessary.
+# --no-pick:   skip the pick step and use the first search hits.
+# --provider:  openai uses the local Codex CLI in place of the Claude Code CLI, in all the
+#              steps above. SEINFELD_PROVIDER sets the default. No API key is necessary.
 
 import argparse
 import subprocess
@@ -23,6 +24,7 @@ import sys
 import time
 
 import cut_clips
+import llm
 import pick
 import search
 
@@ -58,12 +60,13 @@ def load(key, loader):
 
 def answer(question, mode="answers", candidates=None, bold=None, temp=None, min_words=None,
            frame=None, pick_step=True, rerank=False, blend=None, pool=None,
-           only_library=True):
+           only_library=True, provider=None):
     # Search and pick. Return (hits, answers). "answers" is the main mode.
     # The modes "line", "generated" and "lm" are deprecated. Do not add features to them.
     # The server also uses this function, so it shows the same log.
     global START
     START = time.time()
+    llm.use(provider)
     k = candidates or CANDIDATES
     if mode == "lm":  # deprecated mode
         import continuation
@@ -87,13 +90,13 @@ def answer(question, mode="answers", candidates=None, bold=None, temp=None, min_
         import library
         log("mode: library. Loading the lines")
         index = load("library", library.load)
-        log(f"Claude is reading {len(index)} lines")
+        log(f"{llm.name()} is reading {len(index)} lines")
         hits = library.search(question, index, candidates or library.SHORTLIST)
     elif mode == "answers":  # main mode
         import answers as funny
         log("mode: funny answers. Loading the index")
         index = load(("answers", only_library), lambda: funny.load(only_library))
-        log("Claude is writing funny answers")
+        log(f"{llm.name()} is writing funny answers")
         written = funny.write(question)
         for a in written:
             print(f"         - {a}", file=sys.stderr)
@@ -114,7 +117,7 @@ def answer(question, mode="answers", candidates=None, bold=None, temp=None, min_
         print(f"         {n:2d}. {h['speaker']}: {h['text'][:70]}  ({note(h)})", file=sys.stderr)
 
     if pick_step:
-        log("Claude is choosing the best candidate")
+        log(f"{llm.name()} is choosing the best candidate")
         answers = pick.pick(question, hits)
     else:
         log("no pick step: using the first search hits")
@@ -146,8 +149,10 @@ if __name__ == "__main__":
                         help="--rerank only: 0 = sort by similarity, 1 = sort by the language model")
     parser.add_argument("--pool", type=int,
                         help="--rerank only: nearest lines that the language model scores")
+    parser.add_argument("--provider", choices=list(llm.PROVIDERS),
+                        help=f"anthropic = Claude Code CLI, openai = Codex CLI (default {llm.DEFAULT})")
     parser.add_argument("--candidates", type=int, help=f"search hits for the pick step (default {CANDIDATES}, --library 12)")
-    parser.add_argument("--no-pick", action="store_true", help="skip Claude, use the first search hits")
+    parser.add_argument("--no-pick", action="store_true", help="skip the pick step, use the first search hits")
     parser.add_argument("question")
     args = parser.parse_args()
     if (args.bold, args.temp, args.min_words, args.frame) != (None,) * 4 and not args.lm:
@@ -161,7 +166,7 @@ if __name__ == "__main__":
         parser.error("--blend and --pool work only with --rerank")
     _, answers = answer(args.question, name, args.candidates, args.bold, args.temp, args.min_words,
                         args.frame, not args.no_pick, args.rerank, args.blend, args.pool,
-                        args.only_library is not False)
+                        args.only_library is not False, args.provider)
 
     for n, a in enumerate(answers, 1):
         print(f"{n}. {a['speaker']}: {a['text']}  ({a['episode']} line {a['line']})")

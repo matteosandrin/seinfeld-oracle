@@ -16,7 +16,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-import claude_cli
+import llm
 import pipeline
 import search as line_search
 
@@ -132,12 +132,12 @@ def load():
 def search(question, hits, k=SHORTLIST):
     # The full library is always the same system prompt, so Claude keeps it in its cache.
     rows = "\n".join(f"{n}. {h['speaker']}: {h['text']}" for n, h in enumerate(hits, 1))
-    reply = claude_cli.ask(SYSTEM.format(count=k, library=rows), f"<typed>\n{question}\n</typed>",
-                           SCHEMA, effort="low", timeout=TIMEOUT)
+    reply = llm.ask(SYSTEM.format(count=k, library=rows), f"<typed>\n{question}\n</typed>",
+                    SCHEMA, effort="low", timeout=TIMEOUT)
     # dict.fromkeys removes the numbers that Claude gave two times.
     found = [hits[n - 1] for n in dict.fromkeys((reply or {}).get("picks", [])) if 1 <= n <= len(hits)]
     if not found:
-        sys.exit("claude found no lines. Try again.")
+        sys.exit(f"{llm.name()} found no lines. Try again.")
     return found[:k]
 
 
@@ -198,18 +198,22 @@ def batches(found):
     return out + ([now] if now else [])
 
 
-def kept_reply(system, prompt, schema, effort):
+def kept_reply(system, prompt, schema, effort, provider=None):
     # Ask one time and keep the reply on disk. The name is a hash of the full request text.
-    name = hashlib.sha256(f"{system}\n{prompt}".encode()).hexdigest()[:20]
+    # The Claude names have no provider in the hash, so the old replies stay valid.
+    provider = provider or llm.provider()
+    other = "" if provider == "anthropic" else f"{provider}\n"
+    name = hashlib.sha256(f"{other}{system}\n{prompt}".encode()).hexdigest()[:20]
     path = LIBRARY / "replies" / f"{name}.json"
     if path.exists():
         return json.loads(path.read_text())
+    label, ask = llm.PROVIDERS[provider]
     for _ in range(4):
-        reply = claude_cli.ask(system, prompt, schema, effort=effort, timeout=300)
+        reply = ask(system, prompt, schema, effort=effort, timeout=300)
         if reply is not None:
             path.write_text(json.dumps(reply))
             return reply
-    sys.exit("claude gave no usable reply. Run library.py --build again to continue.")
+    sys.exit(f"{label} gave no usable reply. Run library.py --build again to continue.")
 
 
 def grade(batch):
@@ -221,7 +225,8 @@ def grade(batch):
 
 def iconic(clips):
     # Claude lists the famous lines. Return the nearest clip of each one.
-    reply = kept_reply(ICONIC_SYSTEM, "Write the list.", ICONIC_SCHEMA, "medium")
+    # Always use Claude here. The OpenAI model refuses to write a list of real lines.
+    reply = kept_reply(ICONIC_SYSTEM, "Write the list.", ICONIC_SCHEMA, "medium", "anthropic")
     clips = [(pipeline.tokens(c["text"]), c) for c in clips]
     out = []
     for quote in reply["lines"]:

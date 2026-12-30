@@ -4,7 +4,7 @@
 
 import sys
 
-import claude_cli
+import llm
 
 PICKS = 1  # if you change this, also change the count in SYSTEM
 TIMEOUT = 60  # seconds
@@ -51,10 +51,10 @@ def prompt(question, hits):
 
 
 def pick(question, hits):
-    reply = claude_cli.ask(SYSTEM, prompt(question, hits), SCHEMA, effort="low", timeout=TIMEOUT)
+    reply = llm.ask(SYSTEM, prompt(question, hits), SCHEMA, effort="low", timeout=TIMEOUT)
     if reply is None:
         # No usable reply: answer with the best search hits.
-        print("pick: no reply from claude, using search order", file=sys.stderr)
+        print(f"pick: no reply from {llm.name()}, using search order", file=sys.stderr)
         return hits[:PICKS]
     chosen = []
     for n in reply["picks"]:

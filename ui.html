@@ -13,7 +13,12 @@
     <label><input type="radio" name="mode" value="generated"> written questions</label>
     <label><input type="radio" name="mode" value="lm"> local LM</label></p>
   <p>Candidates: <input name="k" type="number" placeholder="30" min="1" style="width:4em"> (empty = default)
-    <label><input name="pick" type="checkbox" checked> Claude picks the best 1</label></p>
+    <label><input name="pick" type="checkbox" checked> the model picks the best 1</label>
+    Model: <select name="provider">
+      <option value="">default</option>
+      <option value="anthropic">Claude (Claude Code CLI)</option>
+      <option value="openai">OpenAI (Codex CLI)</option>
+    </select></p>
   <fieldset data-mode="answers"><legend>Funny answers</legend>
     <label><input name="only_library" type="checkbox" checked> search only the funny lines in the library</label><br>
     <label><input name="rerank" type="checkbox"> the local LM sorts the nearest lines again</label><br>
@@ -68,6 +73,7 @@ function syncCli() {
     if (f.min_words.value) args.push("--min-words " + f.min_words.value);
     if (f.frame.value.trim()) args.push("--frame " + sh(f.frame.value.trim()));
   }
+  if (f.provider.value) args.push("--provider " + f.provider.value);
   if (f.k.value) args.push("--candidates " + f.k.value);
   if (!f.pick.checked) args.push("--no-pick");
   cli.textContent = args.join(" ") + " " + sh(f.question.value || "Should I quit my job?");
