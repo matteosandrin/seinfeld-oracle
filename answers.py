@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# THE MAIN MODE of ask.py. By default, ask.py searches only the lines that library.py kept.
+# By default, ask.py --answers searches only the lines that library.py kept.
 # Claude writes funny answers to a question or any other statement.
 # The search then finds the lines of the show that are nearest to each answer.
 # Try it: .venv/bin/python answers.py "Should I quit my job?"

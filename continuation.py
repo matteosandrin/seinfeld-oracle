@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# DEPRECATED as a search mode (ask.py --lm). The main mode is answers.py.
+# DEPRECATED as a search mode (ask.py --lm).
 # Do not delete this file: answers.py uses it for rerank().
 # A local language model ranks the lines by how well each one
 # continues the question. No embeddings and no written questions are used.

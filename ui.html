@@ -5,14 +5,13 @@
   <p><input name="question" size="60" placeholder="Should I quit my job?" required autofocus>
   <button>Ask</button> <a href="/search">Search the lines</a></p>
   <p>Mode:
-    <!-- "answers" is the main mode. -->
-    <label><input type="radio" name="mode" value="answers" checked> funny answers</label>
-    <label><input type="radio" name="mode" value="library"> library</label>
+    <label><input type="radio" name="mode" value="library" checked> library</label>
+    <label><input type="radio" name="mode" value="answers"> funny answers</label>
     <!-- Deprecated modes: "line", "generated" and "lm". Do not add features to them. -->
     <label><input type="radio" name="mode" value="line"> line search</label>
     <label><input type="radio" name="mode" value="generated"> written questions</label>
     <label><input type="radio" name="mode" value="lm"> local LM</label></p>
-  <p>Candidates: <input name="k" type="number" placeholder="30" min="1" style="width:4em"> (empty = default)
+  <p>Candidates: <input name="k" type="number" placeholder="12" min="1" style="width:4em"> (empty = default)
     <label><input name="pick" type="checkbox" checked> the model picks the best 1</label>
     Model: <select name="provider">
       <option value="">default</option>
@@ -53,11 +52,7 @@ const sh = s => "'" + s.replace(/'/g, "'\\''") + "'";
 
 function syncCli() {
   const m = f.mode.value, args = [".venv/bin/python ask.py"];
-  // Deprecated modes: line, generated and lm.
-  if (m === "line") args.push("--line");
-  if (m === "generated") args.push("--generated");
-  if (m === "library") args.push("--library");
-  // The main mode, answers, is the default of ask.py, so it has no flag.
+  if (m !== "library") args.push("--" + m);
   if (m === "answers") {
     if (!f.only_library.checked) args.push("--no-only-library");
     if (f.rerank.checked) {
@@ -67,7 +62,6 @@ function syncCli() {
     }
   }
   if (m === "lm") {
-    args.push("--lm");
     if (f.bold.value) args.push("--bold " + f.bold.value);
     if (f.temp.value) args.push("--temp " + f.temp.value);
     if (f.min_words.value) args.push("--min-words " + f.min_words.value);

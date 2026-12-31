@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Small web UI to try the search modes and see the clips.
-# The main mode is "answers". "library" is the other good mode. The others are deprecated.
+# The supported modes are "library" and "answers". The others are deprecated.
 # Usage: .venv/bin/python server.py, then open http://localhost:8000 (or the port in PORT)
 # One request at a time. The indexes and models stay in memory.
 # The server restarts when a .py file changes. Then the models load again.
@@ -23,7 +23,8 @@ import votes
 ROOT = Path(__file__).parent
 PORT = int(os.environ.get("PORT", 8000))
 DEFAULT_FRAME = continuation.FRAME
-PAGES = {"/": "/ui.html", "/search": "/search.html", "/vote": "/vote.html"}
+PAGES = {"/": "/web/index.html", "/debug": "/ui.html",
+         "/search": "/search.html", "/vote": "/vote.html"}
 
 
 class Stream(io.TextIOBase):
@@ -45,7 +46,7 @@ def ask(req, send):
     num = lambda n, t: t(req[n]) if req.get(n) not in (None, "") else None
     lm = req.get("mode") == "lm"
     hits, answers = cli.answer(
-        req["question"], req.get("mode", "answers"), num("k", int),
+        req["question"], req.get("mode", cli.DEFAULT_MODE), num("k", int),
         num("bold", float), num("temp", float), num("min_words", int),
         # Go back to the default frame when the field is empty.
         (req.get("frame") or DEFAULT_FRAME) if lm else None, req.get("pick", True),
@@ -72,13 +73,16 @@ class Handler(SimpleHTTPRequestHandler):
         super().__init__(*a, directory=str(ROOT), **kw)
 
     def do_GET(self):
-        # Serve only the pages and the clips.
+        # Serve only the pages, web assets and clips.
         # The query string is for the page only. The server ignores it.
         path = self.path.split("?")[0]
         self.path = PAGES.get(path, path)
         # Check the real path, because "/data/clips/../votes.jsonl" is not a clip.
-        file = Path(self.translate_path(self.path))
-        if self.path not in PAGES.values() and ROOT / "data" / "clips" not in file.parents:
+        file = Path(self.translate_path(self.path)).resolve()
+        public = (ROOT / "web", ROOT / "data" / "clips")
+        if self.path not in PAGES.values() and not any(p in file.parents for p in public):
+            return self.send_error(404)
+        if not file.is_file():
             return self.send_error(404)
         super().do_GET()
 

@@ -2,13 +2,13 @@
 # Ask a question and get a clip from the show as the answer.
 # Usage: .venv/bin/python ask.py [--answers | --library | --line | --generated | --lm] [--candidates N] [--no-pick] "Should I quit my job?"
 # Each mode has more options. See --help.
-# --answers:   THE MAIN MODE, and the default. Claude writes funny answers, then search
-#              the lines nearest to them. It searches only the lines in the library
+# --library:   Default. Claude reads the library and returns the funniest replies.
+# --answers:   Claude writes funny answers. The search finds the lines nearest to them.
+#              It searches only the lines in the library
 #              (library.py). With --no-only-library, it searches all the lines.
 #              With --rerank, a local language model then scores how well these lines
 #              reply. The sort uses this score and the similarity together. Tune it with
 #              --blend and --pool.
-# --library:   Claude reads all the lines in the library and returns the funniest replies.
 # --line:      DEPRECATED. Search the lines and their setups by meaning.
 # --generated: DEPRECATED. Search the questions written by questions.py.
 # --lm:        DEPRECATED. A local language model ranks the lines as continuations.
@@ -27,6 +27,8 @@ import cut_clips
 import llm
 import pick
 import search
+
+DEFAULT_MODE = "library"
 
 # Search hits given to the pick step.
 # --library uses 12 (SHORTLIST in library.py) and --lm uses 40 (continuation.py).
@@ -58,10 +60,10 @@ def load(key, loader):
     return _index[key]
 
 
-def answer(question, mode="answers", candidates=None, bold=None, temp=None, min_words=None,
+def answer(question, mode=DEFAULT_MODE, candidates=None, bold=None, temp=None, min_words=None,
            frame=None, pick_step=True, rerank=False, blend=None, pool=None,
            only_library=True, provider=None):
-    # Search and pick. Return (hits, answers). "answers" is the main mode.
+    # Search and pick. Return (hits, answers).
     # The modes "line", "generated" and "lm" are deprecated. Do not add features to them.
     # The server also uses this function, so it shows the same log.
     global START
@@ -92,7 +94,7 @@ def answer(question, mode="answers", candidates=None, bold=None, temp=None, min_
         index = load("library", library.load)
         log(f"{llm.name()} is reading {len(index)} lines")
         hits = library.search(question, index, candidates or library.SHORTLIST)
-    elif mode == "answers":  # main mode
+    elif mode == "answers":
         import answers as funny
         log("mode: funny answers. Loading the index")
         index = load(("answers", only_library), lambda: funny.load(only_library))
@@ -130,9 +132,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Ask a question, get a Seinfeld clip.")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--library", action="store_true",
-                      help="Claude reads all the funny lines of the show")
+                      help="Claude reads all the funny lines of the show (default)")
     mode.add_argument("--answers", action="store_true",
-                      help="search the lines nearest to funny answers from Claude (default)")
+                      help="search the lines nearest to funny answers from Claude")
     # The modes below are deprecated.
     mode.add_argument("--line", action="store_true", help="deprecated: search the lines by meaning")
     mode.add_argument("--generated", action="store_true", help="deprecated: search the written questions")
@@ -151,13 +153,14 @@ if __name__ == "__main__":
                         help="--rerank only: nearest lines that the language model scores")
     parser.add_argument("--provider", choices=list(llm.PROVIDERS),
                         help=f"anthropic = Claude Code CLI, openai = Codex CLI (default {llm.DEFAULT})")
-    parser.add_argument("--candidates", type=int, help=f"search hits for the pick step (default {CANDIDATES}, --library 12)")
+    parser.add_argument("--candidates", type=int,
+                        help=f"search hits for the pick step (library 12, lm 40, other modes {CANDIDATES})")
     parser.add_argument("--no-pick", action="store_true", help="skip the pick step, use the first search hits")
     parser.add_argument("question")
     args = parser.parse_args()
     if (args.bold, args.temp, args.min_words, args.frame) != (None,) * 4 and not args.lm:
         parser.error("--bold, --temp, --min-words and --frame work only with --lm")
-    name = next((m for m in ("library", "line", "generated", "lm") if getattr(args, m)), "answers")
+    name = next((m for m in ("library", "answers", "line", "generated", "lm") if getattr(args, m)), DEFAULT_MODE)
     if args.rerank and name != "answers":
         parser.error("--rerank works only with --answers")
     if args.only_library is not None and name != "answers":
