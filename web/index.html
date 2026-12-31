@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#140f18" />
+    <title>Seinfeld Oracle · Apartment 5A</title>
+    <link rel="icon" href="data:," />
+    <style>
+      @font-face {
+        font-family: Marker;
+        src: url(/web/vendor/kalam-latin-400-normal.woff2);
+      }
+      @font-face {
+        font-family: OSD;
+        src: url(/web/vendor/vt323-latin-400-normal.woff2);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #140f18;
+        color: #fff4df;
+        font:
+          24px OSD,
+          monospace;
+        overflow: hidden;
+      }
+      main,
+      canvas {
+        width: 100%;
+        height: 100%;
+        position: absolute;
+        inset: 0;
+      }
+      main {
+        display: grid;
+        place-items: center;
+        touch-action: manipulation;
+      }
+      #controls,
+      #message {
+        z-index: 1;
+      }
+      input,
+      .sr {
+        position: absolute;
+        left: 50%;
+        top: 45%;
+        width: 1px;
+        height: 1px;
+        clip-path: inset(50%);
+        opacity: 0;
+        font-size: 16px;
+      }
+      a {
+        color: inherit;
+      }
+      #message {
+        position: absolute;
+        overflow-wrap: anywhere;
+        bottom: max(6%, env(safe-area-inset-bottom));
+        max-width: 90%;
+        background: #100e15ed;
+        border-radius: 6px;
+        padding: 0.45em 0.7em;
+        font-size: clamp(18px, 2vw, 26px);
+        text-align: center;
+        pointer-events: none;
+      }
+      #message:empty {
+        display: none;
+      }
+      canvas[data-state='archive'] ~ #message {
+        top: 4%;
+        bottom: auto;
+      }
+      button {
+        font: inherit;
+        background: #191724;
+        color: inherit;
+        border: 1px solid;
+        border-radius: 6px;
+        cursor: pointer;
+        padding: 0.22em 0.65em;
+      }
+      #controls {
+        position: absolute;
+        bottom: 5%;
+        display: flex;
+        gap: 0.4em;
+        font-size: clamp(18px, 2vw, 24px);
+      }
+      #controls[hidden] {
+        display: none;
+      }
+    </style>
+    <link rel="stylesheet" href="/web/controls.css" />
+    <script type="importmap">
+      { "imports": { "three": "/web/vendor/three.module.min.js" } }
+    </script>
+  </head>
+  <body>
+    <main>
+      <div id="loading">Seinfeld Oracle &nbsp;·&nbsp; TUNING...</div>
+      <input
+        aria-label="Write a question on the VHS label"
+        id="question"
+        autocomplete="off"
+        maxlength="144"
+        enterkeyhint="go"
+        spellcheck="false"
+      />
+      <div class="sr">
+        <div id="choices"></div>
+      </div>
+      <header>
+        <div class="wordmark">Seinfeld Oracle</div>
+        <nav aria-label="Oracle">
+          <button id="ask">Ask</button>
+          <button id="browse">Tapes</button>
+          <button id="help">Guide</button>
+        </nav>
+      </header>
+      <footer>
+        <button id="lights" aria-label="Desk lamp" aria-pressed="true">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12 8 3h8l3 9zM12 12v9m-5 0h10m0-9v4" /></svg>
+          <span>Lamp on</span>
+        </button>
+        <button id="sound" aria-label="Mute sound" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 9h4l6-5v16l-6-5H3z" />
+            <path class="wave" d="M16 9q3 3 0 6m3-9q6 6 0 12" />
+            <path class="off" d="m16 9 6 6m0-6-6 6" />
+          </svg>
+          <span>Sound on</span>
+        </button>
+      </footer>
+      <dialog id="guide" aria-labelledby="guide-title">
+        <h2 id="guide-title">OPERATOR'S GUIDE</h2>
+        <ol>
+          <li>Type anywhere or tap the blank tape to write your question.</li>
+          <li>Press Enter or tap the TV to play the answer. Tap again to pause.</li>
+          <li>Pick a tape from the stack to replay a clip. Questions stay in this browser.</li>
+          <li>Press Escape to put a tape down or eject it. The remote toggles sound.</li>
+        </ol>
+        <form method="dialog"><button>BACK TO 5A</button></form>
+      </dialog>
+
+      <div id="message" role="status"></div>
+      <div id="controls" hidden></div>
+    </main>
+    <script type="module" src="/web/main.js"></script>
+  </body>
+</html>
