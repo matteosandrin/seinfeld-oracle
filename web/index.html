@@ -28,7 +28,7 @@
         overflow: hidden;
       }
       main,
-      canvas {
+      main > canvas {
         width: 100%;
         height: 100%;
         position: absolute;
@@ -104,7 +104,12 @@
   <body>
     <main>
       <div id="loading">Seinfeld Oracle &nbsp;·&nbsp; TUNING...</div>
+      <button id="enter" aria-label="Enter Seinfeld Oracle" hidden>
+        <canvas width="1600" height="800" aria-hidden="true"></canvas>
+        <span>Click to enter</span>
+      </button>
       <input
+        disabled
         aria-label="Write a question on the VHS label"
         id="question"
         autocomplete="off"
@@ -124,10 +129,11 @@
         </nav>
       </header>
       <footer>
-        <button id="lights" aria-label="Desk lamp" aria-pressed="true">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12 8 3h8l3 9zM12 12v9m-5 0h10m0-9v4" /></svg>
-          <span>Lamp on</span>
+        <button id="back-to-tv" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5-6 6 6 6M3 11h12a6 6 0 0 1 6 6v2" /></svg>
+          Back to TV
         </button>
+        <span>Drag to look around</span>
         <button id="sound" aria-label="Mute sound" aria-pressed="false">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M3 9h4l6-5v16l-6-5H3z" />
@@ -140,6 +146,7 @@
       <dialog id="guide" aria-labelledby="guide-title">
         <h2 id="guide-title">OPERATOR'S GUIDE</h2>
         <ol>
+          <li>Drag to look around the apartment. Choose Back to TV or press Escape to face the TV.</li>
           <li>Type anywhere or tap the blank tape to write your question.</li>
           <li>Press Enter or tap the TV to play the answer. Tap again to pause.</li>
           <li>Pick a tape from the stack to replay a clip. Questions stay in this browser.</li>

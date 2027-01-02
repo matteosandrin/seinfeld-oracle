@@ -47,8 +47,16 @@ export async function loadClip(record, signal) {
     record.hit = { episode, line, clip_start, clip_end, passage: !!passage }
   }
   if (!record.url) {
-    const { url } = await post('/clip', record.hit, signal)
+    const { url, captions } = await post('/clip', record.hit, signal)
     record.url = url
+    record.captions = captions
+  } else if (!record.captions?.length) {
+    // Older tapes can use the cached video without cutting it again.
+    try {
+      record.captions = (await post('/captions', record.hit, signal)).captions
+    } catch {
+      signal.throwIfAborted()
+    }
   }
   if (!/^\/data\/clips\/[\w.-]+\.mp4(\?t=\d+)?$/.test(record.url)) throw Error('Invalid clip')
   return record.url

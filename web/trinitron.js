@@ -2,9 +2,9 @@ import * as T from 'three'
 import { black, box, cylinder, finish, grain, group, mesh, paint, panel, vinyl } from './model.js'
 
 // The front elevation uses 1240 units across the cabinet. The origin is the center of the glass.
-const unit = 0.85 / 1240
+const unit = 0.747 / 1240
 const glassWidth = 880
-export const screen = new T.Vector3(0.49, 0.7975 + 493 * unit, -1.806)
+export const screen = new T.Vector3(0, 0.3695 + 493 * unit, 0.247)
 export const screenWidth = glassWidth * unit
 
 function silver(width, height, draw) {
@@ -119,11 +119,10 @@ export function trinitron(scene, glass) {
     material.emissive.setHex(0xb3afad)
   }
 
-  // Deep tube housing and the two steps of the dark base.
-  box(tv, shell, 0, -15, -279, 1208, 848, 516, 24)
-  box(tv, shell, 0, -15, -564, 890, 660, 288, 52)
-  box(tv, black, 0, -471, -302, 1152, 28, 504, 5)
-  box(tv, vinyl, 0, -484, -225, 902, 18, 490, 4)
+  // Join the Trinitron face to the tapered housing and rear ports in 5A.
+  box(tv, shell, 0, -15, -160, 1208, 848, 252, 24)
+  box(tv, black, 0, -471, -358, 1152, 28, 582, 5)
+  box(tv, vinyl, 0, -484, -358, 902, 18, 582, 4)
 
   box(tv, trim, 0, -15, -58, 1240, 884, 84, 7)
   box(tv, 0x363337, 0, 0, -6, 916, 700, 10, 3)
@@ -153,7 +152,10 @@ export function trinitron(scene, glass) {
   face(silver(522, 45, door), 0, -432, 14.5, 522, 45)
   box(tv, shell, 221, -432, 15, 1.6, 48, 1)
   const led = new T.MeshBasicMaterial({ color: 0xff3925 })
-  for (const [x, mat, r] of [[305, led, 3.8], [335, black, 5.8]]) {
+  for (const [x, mat, r] of [
+    [305, led, 3.8],
+    [335, black, 5.8],
+  ]) {
     cylinder(tv, trim, x, -441, 12, 7, 2).rotation.x = Math.PI / 2
     cylinder(tv, mat, x, -441, 13, r, 2).rotation.x = Math.PI / 2
   }

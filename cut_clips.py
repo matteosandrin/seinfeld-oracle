@@ -13,6 +13,40 @@ import pipeline
 ROOT = Path(__file__).parent
 FADE = 0.06  # seconds of audio fade-out at the clip end
 
+# Visual gags that work without dialogue. Each sheet holds 20 frames in reading order.
+PREVIEWS = {
+    "S08E04": 158.5,   # The little kicks
+    "S08E08": 312.9,   # The red light
+    "S05E14": 1257.4,  # The golf ball
+    "S05E02": 817.4,   # The puffy shirt
+    "S06E16": 944.1,   # The toupee
+    "S08E11": 607.3,   # Little Jerry
+    "S07E06": 245.7,   # No soup
+    "S06E21": 484.9,   # Fusilli Jerry
+}
+
+
+def preview_path(ep):
+    return ROOT / "data" / "clips" / f"preview_{ep}_{PREVIEWS[ep]}.jpg"
+
+
+def prepare_previews():
+    for ep, start in PREVIEWS.items():
+        out = preview_path(ep)
+        if out.is_file():
+            continue
+        try:
+            video = pipeline.find_video(ep)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            temp = out.with_suffix(".tmp.jpg")
+            subprocess.run(
+                ["ffmpeg", "-v", "error", "-y", "-threads", "2", "-ss", str(start),
+                 "-i", str(video), "-an", "-vf", "fps=8,scale=-2:240,crop=320:240,tile=5x4",
+                 "-frames:v", "1", "-q:v", "5", str(temp)], check=True)
+            temp.replace(out)
+        except (OSError, subprocess.CalledProcessError, SystemExit) as e:
+            print(f"Skipped preview for {ep}: {e}", file=sys.__stderr__)
+
 
 def cut(video, start, end, out):
     # -ss before -i with a re-encode gives a frame-accurate cut.

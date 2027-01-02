@@ -7,6 +7,8 @@ import {
   box,
   cylinder,
   mesh,
+  loft,
+  moulding,
   wire,
   ring,
   turned,
@@ -24,121 +26,256 @@ function prop(scene, x, height, z, angle, scale) {
   return g
 }
 
-// Western Electric 2500 desk set with a G-series handset.
-export function telephone(scene, height) {
-  const p = prop(scene, -0.264, height, -0.634, 0.19, 0.68)
-  const ivory = finish(0xe1c9a7, 52, 0x827467)
-  const bakelite = finish(0xc7ae8a, 40, 0x807163)
-  shadow(p, 0, 0.4, 0, 175, 196)
-  box(p, black, 0, 4, 0, 140, 8, 171, 4)
-  box(p, bakelite, 0, 22, 0, 151, 37, 185, 10)
-  box(p, ivory, 0, 44, -47, 150, 55, 91, 12)
-  const face = group(p, 0, 57, 35)
-  face.rotation.x = 0.39
-  box(face, ivory, 0, -13, 0, 151, 32, 132, 10)
-  box(face, 0x756855, 0, 3, 1, 83, 3, 98, 1.4)
-  box(face, 0xcab99c, 0, 4.5, 1, 80, 2, 95, 0.9)
-  const keypad = paint(480, 528, (c) => {
-    c.fillStyle = '#e5d5bc'
-    c.fillRect(0, 0, 480, 528)
-    c.textAlign = 'center'
-    for (let i = 0; i < 12; i++) {
-      const x = 120 + (i % 3) * 120,
-        y = 78 + Math.floor(i / 3) * 111
-      c.fillStyle = '#261f1b'
-      c.fillRect(x - 52, y - 38, 104, 76)
-      c.fillStyle = '#433d39'
-      c.fillRect(x - 45, y - 32, 90, 61)
-      c.fillStyle = '#fff6ea'
-      c.font = 'bold 48px sans-serif'
-      c.fillText('123456789*0#'[i], x, y + 16)
-      c.fillStyle = '#412924'
-      c.font = 'bold 23px sans-serif'
-      c.fillText(['', 'ABC', 'DEF', 'GHI', 'JKL', 'MNO', 'PRS', 'TUV', 'WXY', '', 'OPER', ''][i], x, y + 64)
+function touchTone(phone) {
+  const face = group(phone, 0, 63.2, 49)
+  face.rotation.x = Math.atan(0.4)
+  box(face, black, 0, 0, 0, 125, 3, 116, 1.5)
+  const buttons = Array.from('123456789*0#', (digit, i) => ({
+    digit,
+    x: ((i % 3) - 1) * 19.05,
+    z: Math.floor(i / 3) * 19.05 - 37,
+    letters: ['', 'ABC', 'DEF', 'GHI', 'JKL', 'MNO', 'PRS', 'TUV', 'WXY', '', 'OPER', ''][i],
+  }))
+  const texture = paint(768, 704, (c, w, h) => {
+    c.fillStyle = '#302e30'
+    c.fillRect(0, 0, w, h)
+    grain(c, w, h, 38)
+    c.translate(w / 2, h / 2)
+    c.scale(w / 120, h / 111)
+    for (const { x, z: y } of buttons) {
+      c.fillStyle = '#131216'
+      c.fillRect(x - 7.8, y - 7.8, 15.6, 15.6)
+      c.fillStyle = '#565258'
+      c.fillRect(x - 7.3, y - 7.3, 14.6, 14.6)
+      c.fillStyle = '#08070a'
+      c.fillRect(x - 6.6, y - 6.6, 13.2, 13.2)
     }
-    c.fillStyle = '#493f39'
-    c.fillRect(43, 454, 394, 67)
-    c.fillStyle = '#fffae5'
-    c.fillRect(49, 460, 382, 55)
-    c.fillStyle = '#2e2b29'
-    c.font = 'bold 39px monospace'
-    c.fillText('212   555-0134', 240, 502)
   })
-  topPanel(face, keypad, 0, 5.7, 1, 78, 91)
-  for (let i = 0; i < 12; i++) {
-    const x = ((i % 3) - 1) * 19.5,
-      z = -31 + Math.floor(i / 3) * 19.13
-    box(face, black, x, 7.4, z, 15.7, 5, 11.8, 1.5)
-    const numeral = paint(80, 60, (c) => {
-      c.drawImage(keypad.image, 80 + (i % 3) * 120, 48 + Math.floor(i / 3) * 111, 80, 60, 0, 0, 80, 60)
+  const plate = topPanel(face, texture, 0, 1.65, 0, 120, 111)
+  plate.material.shininess = 32
+  plate.material.specular.setHex(0x1b191b)
+  const key = finish(0x817e7d, 60, 0x494446)
+  for (const { x, z, digit, letters } of buttons) {
+    box(face, key, x, 3.6, z, 12.4, 5.8, 12.4, 1.15)
+    const print = paint(128, 128, (c) => {
+      c.fillStyle = '#817e7d'
+      c.fillRect(0, 0, 128, 128)
+      c.textAlign = 'center'
+      c.fillStyle = '#fffbef'
+      c.font = 'bold 41px sans-serif'
+      c.fillText(letters, 64, 44, 116)
+      c.font = 'bold 78px sans-serif'
+      c.fillText(digit === '*' ? '\u2217' : digit, 64, digit === '#' ? 93 : 115)
     })
-    topPanel(face, numeral, x, 10, z, 13, 9)
+    topPanel(face, print, x, 6.55, z, 10.4, 10.4)
   }
-  const handset = group(p, 0, 0, -54)
+  box(face, black, 0, 2, 40, 51, 1.5, 12, 0.7)
+  box(face, finish(0x252428, 110, 0xbababc), 0, 2.6, 40, 48, 1, 10, 0.45)
+}
+
+// Blend the flat grip into the two angled, circular cap rims.
+function handsetShell(handset, shell) {
+  const axis = new T.Vector3(0, 0, 1)
+  const curves = Array.from({ length: 64 }, (_, j) => {
+    const a = (Math.PI * j) / 32
+    const c = Math.cos(a),
+      s = Math.sin(a)
+    const flat = Math.pow(c ** 4 + s ** 4, -0.25)
+    const grip = new T.Vector3(0, 113.3 + 11.4 * c * flat, 16 * s * flat)
+    const rim = new T.Vector3(30.6 * c, 15.5, 30.6 * s)
+    rim.applyAxisAngle(axis, -0.28)
+    rim.x += 67
+    rim.y += 60
+    return new T.CubicBezierCurve3(
+      grip,
+      new T.Vector3(36 + 12 * c, grip.y, grip.z),
+      new T.Vector3(84.5 + 40.5 * c, 105 + 13 * c, 27 * s),
+      rim,
+    )
+  })
+  const rings = []
+  for (let i = -32; i <= 32; i++) {
+    rings.push(
+      curves.map((curve) => {
+        const point = curve.getPoint(Math.abs(i) / 32)
+        point.x *= Math.sign(i)
+        return point
+      }),
+    )
+  }
+  loft(handset, shell, rings, false)
+}
+
+function receiver(phone, shell) {
+  const handset = group(phone, 0, 0, -51)
+  handsetShell(handset, shell)
   for (const s of [-1, 1]) {
-    for (const z of [-23, 23]) {
-      box(handset, ivory, 46 * s, 77, z, 19, 39, 16, 7)
+    const support = group(handset, s * 32, 0, 0)
+    for (const side of [-1, 1]) {
+      const hook = group(support)
+      hook.rotation.y = side === 1 ? 0 : Math.PI
+      moulding(hook, shell, [
+        [10, 7, 46, 82, 3],
+        [17, 6.5, 46, 103, 4],
+        [20, 6, 46, 108, 4],
+        [24, 6, 46, 109, 4],
+        [28, 6, 46, 107, 4],
+        [31, 6.5, 46, 100, 4],
+        [35, 8, 55, 83, 5],
+      ])
     }
-    cylinder(handset, 0x706052, s * 44, 82, 0, 5, 20)
-    const end = group(handset, 86 * s, 66, 0)
+    cylinder(support, black, 0, 70, 0, 7, 44)
+    cylinder(support, 0x736e68, 0, 94, 0, 5, 7)
+    const end = group(handset, s * 67, 60, 0)
     end.rotation.z = -s * 0.28
-    turned(end, ivory, [
-      [0, 0],
+    turned(end, shell, [
+      [0, 2],
+      [21, 1],
+      [26, 0],
       [28, 0],
-      [31, 2],
-      [31, 11],
-      [29, 13],
-      [26, 35],
-      [24, 40],
-      [18, 44],
-      [8, 46],
-      [0, 46],
+      [29.6, 0.8],
+      [30.5, 3],
+      [30.6, 13],
+      [30, 14],
+      [29.5, 14.4],
+      [29.6, 15],
+      [30.6, 15.5],
     ])
-    ring(end, 0x806951, 0, 12, 0, 29.5, 0.75)
-    ring(end, bakelite, 0, 4, 0, 31, 0.7)
+    ring(end, black, 0, 14.6, 0, 29.75, 0.48)
   }
-  const handle = box(handset, ivory, 0, 108, 0, 190, 27, 38, 12)
-  handle.geometry = handle.geometry.clone()
-  const pos = handle.geometry.attributes.position
-  for (let i = 0; i < pos.count; i++) {
-    const t = (pos.getX(i) / 95) ** 2
-    pos.setY(i, pos.getY(i) * (0.76 + 0.35 * t) - 7 * t)
-    pos.setZ(i, pos.getZ(i) * (0.78 + 0.38 * t))
-  }
-  handle.geometry.computeVertexNormals()
-  const cord = [
-    [-111, 83, 0],
-    [-126, 83, 0],
-    [-133, 74, 0],
-  ]
-  for (let i = 0; i <= 360; i++) {
-    const t = i / 360,
-      a = (Math.PI * i) / 5
-    cord.push([
-      -132 - 14 * Math.sin(t * Math.PI) + 5.5 * Math.cos(a),
-      8 + 61 * (1 - t) ** 5 + 5.5 * Math.sin(a),
-      5 + 157 * t,
-    ])
-  }
-  cord.push([-129, 7, 170], [-108, 6, 167], [-93, 8, 132], [-84, 18, 103], [-73, 21, 99])
-  wire(handset, bakelite, cord, 2.05)
-  box(handset, 0x907a64, -77, 21, 99, 13, 11, 14, 2)
+}
+
+function phoneCord(phone) {
+  const rubber = finish(0x141318, 45, 0x393539)
   wire(
-    p,
-    0x86735e,
+    phone,
+    rubber,
     [
-      [-37, 12, -84],
-      [-32, 5, -124],
-      [19, -5, -187],
-      [34, -130, -205],
+      [-95, 89, -51],
+      [-114, 88, -49],
+      [-121, 81, -40],
+      [-122, 79, -38],
     ],
-    2.5,
+    2.1,
   )
+  // Wrap the coil around the bend without stretching the pitch.
+  const path = new T.CatmullRomCurve3(
+    [
+      [-121, 81, -40],
+      [-126, 59, -20],
+      [-125, 14, 8],
+      [-120, 8, 42],
+      [-125, 8, 98],
+      [-138, 8, 140],
+      [-126, 8, 156],
+      [-105, 8, 145],
+      [-89, 8, 99],
+      [-85, 15, 56],
+    ].map((p) => new T.Vector3(...p)),
+  )
+  const contact = paint(256, 512, (c, w, h) => {
+    c.scale(w / 100, h / 200)
+    c.translate(160, 20)
+    c.filter = 'blur(9px)'
+    c.lineCap = 'round'
+    c.lineWidth = 13
+    c.strokeStyle = '#120a09'
+    c.beginPath()
+    for (const { x, y, z } of path.getPoints(100)) if (y < 13) c.lineTo(x, z)
+    c.stroke()
+  })
+  const shade = topPanel(phone, contact, -110, 0.45, 80, 100, 200)
+  Object.assign(shade.material, { transparent: true, opacity: 0.75, depthWrite: false })
+  const turns = Math.round(path.getLength() / 4.6)
+  const steps = turns * 12
+  const frames = path.computeFrenetFrames(steps, false)
+  const points = []
+  for (let i = 0; i <= steps; i++) {
+    const a = (i * Math.PI) / 6,
+      r = 5.6 * Math.min(1, i / 14, (steps - i) / 14)
+    points.push(
+      path
+        .getPointAt(i / steps)
+        .addScaledVector(frames.normals[i], r * Math.cos(a))
+        .addScaledVector(frames.binormals[i], r * Math.sin(a))
+        .toArray(),
+    )
+  }
+  wire(phone, rubber, points, 2)
+  wire(
+    phone,
+    rubber,
+    [
+      [-85, 15, 56],
+      [-82, 19, 46],
+      [-69, 20, 43],
+    ],
+    2.1,
+  )
+  box(phone, rubber, -69, 20, 43, 11, 10, 13, 1.5)
+  const line = new T.CatmullRomCurve3(
+    [
+      [0, 15, -110],
+      [8, 4, -142],
+      [54, 4, -186],
+      [84, 3, -218],
+      [90, -3, -224],
+      [92, -16, -225],
+      [99, -165, -239],
+      [102, -332, -245],
+      [101, -372, -241],
+      [94, -377, -221],
+      [78, -377, -80],
+      [237, -377, 154],
+      [417, -377, 290],
+      [790, -377, 384],
+    ].map((p) => new T.Vector3(...p)),
+  )
+  wire(
+    phone,
+    rubber,
+    line.getPoints(100).map((v) => [v.x, Math.max(-377, v.y), v.z]),
+    2.4,
+  )
+}
+
+// Western Electric 2500DMG-03. The desk set measures 8.30 x 4.91 x 9 inches.
+export function telephone(scene, height) {
+  const p = prop(scene, 0.435, height, 0.1, Math.PI + 0.47, 1)
+  const shell = finish(0x101016, 105, 0x8d8b94)
+  shadow(p, 0, 0.4, 0, 153, 240)
+  for (const x of [-54, 54]) for (const z of [-98, 98]) cylinder(p, black, x, 3.5, z, 11, 7)
+  box(p, black, 0, 6, 0, 131, 5, 219, 2)
+  moulding(p, shell, [
+    [-114, 58, 10, 52, 3],
+    [-113, 63, 7, 56, 4],
+    [-110, 66, 6, 59, 5],
+    [-105, 68, 6, 60, 6],
+    [-90, 68, 6, 61, 7],
+    [-80, 68, 6, 59, 8],
+    [-67, 68, 6, 52, 10],
+    [-51, 68, 6, 49, 10],
+    [-35, 68, 6, 53, 10],
+    [-25, 68, 6, 68, 9],
+    [-19, 68, 6, 80, 8],
+    [-14, 68, 6, 85, 7],
+    [-8, 68, 6, 86, 6],
+    [0, 68, 6, 82.8, 6],
+    [100, 68, 6, 42.8, 6],
+    [105, 68, 6, 40.8, 6],
+    [109, 67, 6, 39, 5],
+    [112, 65, 6, 37, 4],
+    [113.5, 62, 7, 34, 3],
+    [114, 59, 9, 31, 2],
+  ])
+  touchTone(p)
+  receiver(p, shell)
+  phoneCord(p)
 }
 
 // Sony TV remote. The long axis points from the infrared window to the wrist.
 export function commander(scene, height) {
-  const remote = prop(scene, 0.222, height, -0.487, 1.055, 0.76)
+  const remote = prop(scene, 0.14, height, -0.09, Math.PI + 0.2, 1)
   remote.userData.action = 'sound'
   shadow(remote, 0, 0.4, 0, 59, 195)
   box(remote, vinyl, 0, 8, 0, 49, 16, 181, 7)
@@ -210,7 +347,7 @@ export function commander(scene, height) {
 }
 
 export function marker(scene, height) {
-  const pen = prop(scene, 0.166, height, -0.417, -0.85, 0.76)
+  const pen = prop(scene, -0.166, height, -0.11, 1.31, 1)
   shadow(pen, 0, 0.4, 0, 142, 16)
   const shaft = group(pen, 0, 7, 0)
   shaft.rotation.z = Math.PI / 2

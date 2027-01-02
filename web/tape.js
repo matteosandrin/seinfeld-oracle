@@ -2,9 +2,11 @@ import * as T from 'three'
 import { group, finish, black, vinyl, box, cylinder, paint, grain, panel, topPanel, shadow } from './model.js'
 import { tableY } from './apartment.js'
 
-export const home = new T.Vector3(0, tableY + 0.013, -0.439)
-export const stack = new T.Vector3(0.303, tableY + 0.0095, -0.635)
-export const step = 0.019
+// The TV stand is the origin. All tapes have the same size on the table and in the deck.
+export const tapeScale = 0.91
+export const step = 0.027 * tapeScale
+export const home = new T.Vector3(0, tableY + step / 2, 1.18)
+export const stack = new T.Vector3(-0.02, tableY + step / 2, 0.966)
 
 const plastic = finish(0x1e1d23, 42, 0x484250)
 const stipple = paint(1024, 512, (c, w, h) => {
@@ -265,6 +267,10 @@ export function cassette(scene) {
   )
   spine.material.emissiveMap = spine.material.map
   spine.material.emissive.setHex(0x696058)
+  // Only the contact patch moves. Keep tapes out of the cached room shadows.
+  obj.traverse((part) => {
+    part.castShadow = false
+  })
   const contact = shadow(scene, 0, tableY, 0, 0.22, 0.128)
   box(obj, black, 0, -0.002, 0.0581, 0.185, 0.019, 0.0005, 0.00025)
   let previous
@@ -278,7 +284,8 @@ export function cassette(scene) {
     spine.material.map.needsUpdate = true
   }
   function ground() {
-    contact.visible = obj.visible && obj.position.y < tableY + 0.115
+    const { y, z } = obj.position
+    contact.visible = obj.visible && z > 0.733 && z < 1.397 && y >= tableY && y < tableY + 0.115
     contact.position.x = obj.position.x
     contact.position.z = obj.position.z
     contact.rotation.z = obj.rotation.y

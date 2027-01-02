@@ -13,8 +13,10 @@ import sys
 import time
 from http.server import HTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
+from threading import Thread
 
 import ask as cli
+import captions
 import continuation
 import cut_clips
 import search
@@ -76,6 +78,15 @@ class Handler(SimpleHTTPRequestHandler):
         # Serve only the pages, web assets and clips.
         # The query string is for the page only. The server ignores it.
         path = self.path.split("?")[0]
+        if path == "/previews":
+            files = map(cut_clips.preview_path, cut_clips.PREVIEWS)
+            urls = [f"/data/clips/{p.name}" for p in files if p.is_file()]
+            body = json.dumps(urls).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            return self.wfile.write(body)
         self.path = PAGES.get(path, path)
         # Check the real path, because "/data/clips/../votes.jsonl" is not a clip.
         file = Path(self.translate_path(self.path)).resolve()
@@ -88,7 +99,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         # Reply with one JSON object on each line. /ask sends its log lines first.
-        if self.path not in ("/ask", "/clip", "/search", "/pair", "/vote"):
+        if self.path not in ("/ask", "/clip", "/captions", "/search", "/pair", "/vote"):
             return self.send_error(404)
         req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         self.send_response(200)
@@ -109,9 +120,12 @@ class Handler(SimpleHTTPRequestHandler):
                 send(votes.next_pair(req))
             elif self.path == "/vote":
                 send(votes.vote(req))
+            elif self.path == "/captions":
+                send({"captions": captions.for_clip(req)})
             else:
                 out = cut_clips.cut_line(req)
-                send({"url": f"/{out.relative_to(ROOT)}?t={time.time():.0f}"})
+                send({"url": f"/{out.relative_to(ROOT)}?t={time.time():.0f}",
+                      "captions": captions.for_clip(req)})
         except (Exception, SystemExit) as e:
             # SystemExit: the modules use sys.exit for setup faults.
             send({"error": f"{type(e).__name__}: {e}"})
@@ -143,5 +157,8 @@ class ReloadServer(HTTPServer):
 
 
 if __name__ == "__main__":
+    server = ReloadServer(("0.0.0.0", PORT), Handler)
     print(f"http://localhost:{PORT}")
-    ReloadServer(("0.0.0.0", PORT), Handler).serve_forever()
+    # Keep preview generation off the request path.
+    Thread(target=cut_clips.prepare_previews, daemon=True).start()
+    server.serve_forever()

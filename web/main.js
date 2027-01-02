@@ -1,24 +1,30 @@
 import { lens } from './lens.js'
 import { read, save, loadClip } from './library.js'
+import { preloadPreviews } from './scrub.js'
 import { enable, sound } from './audio.js'
 import * as T from 'three'
-import { apartment, lighting } from './apartment.js'
+import { apartment } from './apartment.js'
 import { screen, screenWidth } from './trinitron.js'
-import { slot, deck, oracleTitle } from './deck.js'
-import { home, stack, step, cassette } from './tape.js'
+import { slot, deck, logo, oracleTitle } from './deck.js'
+import { home, stack, tapeScale, step, cassette } from './tape.js'
 
 const main = document.querySelector('main')
+const enter = document.querySelector('#enter')
+const title = enter.querySelector('canvas').getContext('2d')
+title.scale(2, 2)
+title.translate(0, -68)
+logo(title)
 const input = document.querySelector('#question')
 const guide = document.querySelector('#guide')
+const backToTV = document.querySelector('#back-to-tv')
 const soundButton = document.querySelector('#sound')
-const lights = document.querySelector('#lights')
 const message = document.querySelector('#message')
 const controls = document.querySelector('#controls')
 const video = document.createElement('video')
 video.playsInline = true
 video.preload = 'auto'
 const scene = new T.Scene()
-scene.background = new T.Color(0x1c141d)
+scene.background = new T.Color(0x070710)
 const camera = new T.PerspectiveCamera(42.61, 1, 0.015, 20)
 const loading = document.querySelector('#loading')
 let renderer
@@ -31,13 +37,17 @@ try {
 const canvas = renderer.domElement
 canvas.setAttribute('aria-label', `${oracleTitle}. Type a question, or choose a previous tape.`)
 main.prepend(canvas)
-await Promise.all(['OSD', 'Marker', 'Broadcast'].map((font) => document.fonts.load('40px ' + font)))
+await Promise.all(['OSD', 'VCR', 'Marker', 'Broadcast'].map((font) => document.fonts.load('40px ' + font)))
 renderer.shadowMap.enabled = true
 renderer.shadowMap.autoUpdate = false
 renderer.shadowMap.type = T.PCFShadowMap
 const renderScene = lens(renderer, camera)
-const { remote, pen, lamp, light } = apartment(scene)
-const spill = lighting(scene)
+const { remote, eye, set, spill, key, model } = await apartment(scene, renderer).catch(
+  (error) => {
+    loading.innerHTML = 'Apartment unavailable. <a href="/debug">Open the classic Oracle</a>'
+    throw error
+  },
+)
 const deck3d = deck(scene, video)
 const tape = cassette(scene)
 
@@ -49,16 +59,16 @@ recordings.forEach((record, i) => {
 })
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 const touch = matchMedia('(pointer: coarse)')
-const eye = new T.Vector3()
-const rest = home.clone()
-const pile = stack.clone()
+// Shift the frame down to include the table and keep the TV face square.
+const viewDrop = 0.4
 const held = new T.Vector3()
 const front = slot.clone().add(new T.Vector3(0, 0, 0.07))
 const inside = slot.clone().add(new T.Vector3(0, 0, -0.063))
 const scale = T.MathUtils.lerp
 const clamp = (x) => Math.max(0, Math.min(1, x))
 const ease = (t) => t * t * (3 - 2 * t)
-let phase = 'idle',
+let phase = 'entrance',
+  approach = 0,
   page = 0,
   current = null,
   replay = false,
@@ -66,9 +76,9 @@ let phase = 'idle',
 let w,
   h,
   frustum,
-  offset,
-  horizon,
-  restScale,
+  closeFrustum,
+  handDepth,
+  holdTilt,
   holdScale,
   zoom = 0
 let dirty = true,
@@ -77,9 +87,17 @@ let dirty = true,
   noticeTimer,
   phaseStart = 0
 const ray = new T.Raycaster()
+let yaw = 0,
+  pitch = 0,
+  drag = null,
+  dragged = false
 
 function setPhase(value) {
-  renderer.shadowMap.needsUpdate = true
+  if (phase === 'idle') {
+    drag = null
+    yaw = pitch = 0
+    backToTV.hidden = true
+  }
   phase = value
   phaseStart = performance.now()
   canvas.dataset.state = value
@@ -88,7 +106,7 @@ function setPhase(value) {
   controls.replaceChildren()
   document.querySelector('#choices').replaceChildren()
   selected = -1
-  canvas.style.cursor = 'default'
+  canvas.style.cursor = ''
   notify()
   dirty = true
 }
@@ -112,13 +130,17 @@ function buttons(items) {
 function pose(obj, pos, size, tilt = 0, angle = 0) {
   obj.position.copy(pos)
   obj.scale.setScalar(size)
-  obj.rotation.set(tilt, angle, 0)
+  obj.rotation.set(tilt, angle, 0, 'YXZ')
 }
 
 function stackPose(t, i) {
-  pose(t.obj, pile, 0.716, 0, [-0.065, 0.043, -0.024][i])
+  pose(t.obj, stack, tapeScale, 0, [-0.065, 0.043, -0.024][i])
   const count = Math.min(historyTapes.length, recordings.length - page)
   t.obj.position.y += step * (count - 1 - i)
+}
+
+function inHand(depth, y) {
+  return new T.Vector3(0, y - viewDrop * depth, -depth).add(eye)
 }
 
 function showPile() {
@@ -128,28 +150,24 @@ function showPile() {
     if (!rec) return
     t.mark(rec.question, null, rec.number)
     if (phase === 'archive') {
-      const d = 0.34
+      const d = handDepth
       const size = Math.min(1.18, (((frustum * d * w) / h) * 0.692) / 0.21)
-      const row = Math.max(size * 0.038, 0.085 * frustum * d)
-      const mid = w / h < 0.85 ? 0.616 : 0.478
-      pose(
-        t.obj,
-        new T.Vector3(eye.x + offset * d, eye.y + (horizon - mid) * frustum * d + (1 - i) * row, -d),
-        size,
-        -0.156,
-      )
+      const row = Math.max(size * 0.034, 0.085 * frustum * d)
+      const mid = w / h < 0.85 ? 0.616 : 0.56
+      const center = inHand(d, (0.5 - mid) * frustum * d + (1 - i) * row)
+      pose(t.obj, center, size, -Math.atan(viewDrop + (mid - 0.5) * frustum))
     } else stackPose(t, i)
   })
   dirty = true
 }
 
 function restPose() {
-  pose(tape.obj, rest, restScale)
+  pose(tape.obj, home, tapeScale)
   tape.obj.visible = true
 }
 
 function holdPose() {
-  pose(tape.obj, held, holdScale, 1.34, -0.028)
+  pose(tape.obj, held, holdScale, holdTilt, -0.028)
   tape.obj.rotation.z = 0.052
 }
 
@@ -158,44 +176,71 @@ function resize() {
   h = innerHeight
   renderer.shadowMap.needsUpdate = true
   const ar = w / h
-  // Shift the viewing frustum to keep vertical edges straight on narrow screens.
-  const narrow = clamp((1.7 - ar) / 1.22)
-  frustum = Math.max(0.845 + 0.155 * narrow, 0.51 / ar)
-  horizon = 0.382 + 0.048 * narrow
-  offset = narrow * 0.35
-  eye.set(-offset * 0.428, 0.94, 0)
-  rest.z = home.z + 0.055 * narrow
-  rest.x = eye.x - offset * rest.z
-  restScale = Math.min(1, (frustum * ar * (-rest.z - 0.057) * 0.878) / 0.21)
-  pile.x = Math.min(stack.x, eye.x + (offset + frustum * ar * 0.46) * 0.59 - 0.081)
-  pile.z = stack.z + 0.03 * narrow
-  remote.visible = ar > 1.22
-  pen.visible = ar > 1.22
-  if (ar < 0.85) {
-    pile.x = eye.x + offset * 0.58 - 0.012
-    rest.x -= 0.007
-  }
-  const d = 0.34
+  // Widen the room view and keep the tape labels and TV close-ups at their original size.
+  frustum = Math.max(1.08, 0.86 / ar)
+  closeFrustum = Math.max(0.9, 0.8 / ar)
+  handDepth = (0.34 * closeFrustum) / frustum
+  const d = handDepth
   const inputY = ar < 0.85 ? Math.min(0.59, (0.66 * (window.visualViewport?.height || h)) / h) : 0.596
-  // Center the near face of the tilted cassette in the shifted view.
-  held.set(eye.x + offset * (d - 0.013), eye.y + (horizon - inputY) * frustum * d, -d)
+  held.copy(inHand(d, (0.5 - inputY) * frustum * d))
+  holdTilt = Math.PI / 2 - Math.atan(viewDrop + (inputY - 0.5) * frustum)
   holdScale = Math.min(1.23, (ar * frustum * d * 0.876) / 0.21)
   renderer.setPixelRatio(Math.min(2, devicePixelRatio, Math.sqrt(2700000 / (w * h))))
   renderer.setSize(w, h, false)
-  if (!activeTween) {
-    if (phase === 'idle') restPose()
+  if (!activeTween || phase === 'idle') {
+    if (phase === 'idle' || phase === 'entrance') restPose()
     if (phase === 'writing') holdPose()
     showPile()
   }
   dirty = true
 }
 
+// Start between the studio cameras and face the sofa.
+const walk = new T.CatmullRomCurve3(
+  [
+    new T.Vector3(eye.x, 1.59, eye.z - 5.32),
+    set.localToWorld(new T.Vector3(2.11, 1.62, 5.08)),
+    set.localToWorld(new T.Vector3(1.34, 1.56, 4.13)),
+    set.localToWorld(new T.Vector3(0.84, 1.39, 3.55)),
+    eye,
+  ],
+  false,
+  'catmullrom',
+)
+
 function frameCamera() {
-  const distance = (screenWidth * Math.max(0.91, (1.11 * h) / w)) / frustum
-  camera.position.copy(eye)
+  const distance = (screenWidth * Math.max(0.91, (1.11 * h) / w)) / closeFrustum
+  const opening = T.MathUtils.clamp((1.53 * h) / w, 0.67, 1.6)
+  const turn = ease(clamp((approach - 0.11) / 0.89))
+  const sweep = Math.sin(approach * Math.PI) ** 2
+  walk.getPoint(ease(approach), camera.position)
+  key.intensity = scale(1.9, 1.52, turn)
   camera.position.lerp(new T.Vector3(screen.x, screen.y - 0.006, screen.z + distance), zoom)
-  camera.fov = (2 * Math.atan(frustum / 2) * 180) / Math.PI
-  camera.setViewOffset(w, h, ((offset * h) / frustum) * (1 - zoom), (0.5 - horizon) * h * (1 - zoom), w, h)
+  const tilt = scale(-0.147, 0, turn) - 0.054 * sweep
+  camera.rotation.set(
+    T.MathUtils.clamp(pitch + tilt * (1 - zoom), -Math.PI / 2, Math.PI / 2),
+    yaw + scale(Math.PI, 0, turn) * (1 - zoom),
+    0,
+    'YXZ',
+  )
+  const viewHeight = scale(scale(opening, frustum, turn) + 0.37 * sweep, closeFrustum, zoom)
+  camera.fov = T.MathUtils.radToDeg(2 * Math.atan(viewHeight / 2))
+  const shift = (viewDrop / viewHeight) * turn * (1 - zoom) * Math.cos(pitch)
+  camera.setViewOffset(w, h, 0, shift * h, w, h)
+}
+
+async function takeSeat() {
+  if (phase !== 'entrance') return
+  if (!reduced.matches) preloadPreviews()
+  enable()
+  setPhase('entering')
+  enter.disabled = true
+  showTitle()
+  await animate(3600, (t) => {
+    approach = t
+  })
+  enter.hidden = true
+  idle()
 }
 
 function animate(duration, fn) {
@@ -228,36 +273,42 @@ function glide(obj, end, size, tilt = 0, arc = 0, angle = 0) {
 function render(now) {
   requestAnimationFrame(render)
   if (activeTween) {
-    renderer.shadowMap.needsUpdate = true
     activeTween(now)
     dirty = true
   }
   if (phase === 'playing' && (!video.requestVideoFrameCallback || video.currentTime === 0)) dirty = true
-  if (phase === 'looking' && (now - lastNoise > 65 || lastTick < 0)) {
-    lastNoise = now
-    uniforms.time.value = now / 1000
-    const t = (now - phaseStart) / 1000
-    uniforms.noise.value = reduced.matches ? 0 : 0.033 + 0.8 * clamp(1 - t * 3)
-    if (Math.floor(t * 2) !== lastTick) {
-      lastTick = Math.floor(t * 2)
-      display('SEARCH' + '.'.repeat(lastTick % 4), 'Eject to cancel')
-    }
+  if (phase === 'looking' && now >= nextSearchFrame) {
+    const t = Math.max(0, (now - phaseStart) / 1000)
+    const move = reduced.matches ? 1 : clamp(t / 0.94)
+    zoom = 0.91 * ease(move)
+    updateSearch(t, reduced.matches)
+    nextSearchFrame = reduced.matches ? Infinity : now + (move < 1 ? 0 : 40)
     dirty = true
   }
   if (!dirty) return
+  if (uniforms.playing.value) deck3d.caption(current.captions)
   tape.ground()
   historyTapes.forEach((t) => t.ground())
   frameCamera()
-  renderScene(scene, zoom, phase === 'writing' || phase === 'archive')
+  const turning = phase === 'idle' && (activeTween !== null || (drag !== null && dragged))
+  // The room is outside the frame during full-screen playback.
+  model.visible = zoom < 1 || w / h < 1.2 || w / h > 1.5
+  renderScene(scene, zoom, approach, phase === 'writing' || phase === 'archive', turning)
   dirty = false
 }
-let lastTick = -1,
-  lastNoise = 0
+let updateSearch, nextSearchFrame
+reduced.addEventListener('change', () => {
+  nextSearchFrame = 0
+})
 if (video.requestVideoFrameCallback) {
   video.requestVideoFrameCallback(function refresh() {
     dirty = true
     video.requestVideoFrameCallback(refresh)
   })
+}
+
+function showTitle() {
+  display(oracleTitle, touch.matches ? 'Tap the label' : 'Type a question')
 }
 
 function idle() {
@@ -267,17 +318,19 @@ function idle() {
   restPose()
   tape.mark(input.value, null, recordings.length + 1)
   showPile()
-  display(oracleTitle, touch.matches ? 'Tap the label' : 'Type a question')
+  showTitle()
 }
 
 function write() {
   if (phase !== 'idle') return
+  // More previews can become available after the first server start.
+  if (!reduced.matches) preloadPreviews()
   setPhase('writing')
   notify()
   display('READY', touch.matches ? 'Tap TV to play' : 'ENTER TO PLAY')
   input.focus({ preventScroll: true })
   updateText()
-  const move = glide(tape.obj, held, holdScale, 1.34, 0.018, -0.028)
+  const move = glide(tape.obj, held, holdScale, holdTilt, 0.018, -0.028)
   animate(222, (t) => {
     move(t)
     tape.obj.rotation.z = 0.052 * ease(t)
@@ -302,8 +355,9 @@ function archive(start = 0) {
     const moves = historyTapes.map((t, i) => {
       const dest = t.obj.position.clone()
       const size = t.obj.scale.x
+      const tilt = t.obj.rotation.x
       stackPose(t, i)
-      return glide(t.obj, dest, size, -0.156, 0.024)
+      return glide(t.obj, dest, size, tilt, 0.024)
     })
     animate(204, (t) => moves.forEach((move) => move(t)))
   }
@@ -349,7 +403,7 @@ async function play() {
     if (id !== operation) return
     uniforms.aspect.value = video.videoWidth / video.videoHeight / (4 / 3)
     uniforms.playing.value = true
-    spill.intensity = 0.24
+    spill.intensity = 0.19
     setPhase('playing')
   } catch {
     if (id === operation) pauseMenu()
@@ -398,7 +452,9 @@ async function submit(index = -1) {
   enable()
   notify()
   replay = index >= 0
-  current = replay ? recordings[page + index] : { question: input.value.trim(), number: recordings.length + 1 }
+  current = replay
+    ? recordings[page + index]
+    : { question: input.value.trim(), number: recordings.length + 1 }
   if (replay) {
     const previous = historyTapes[index].obj
     tape.obj.visible = true
@@ -419,19 +475,18 @@ async function submit(index = -1) {
     historyTapes.forEach(stackPose)
     for (let i = 0; i < index; i++) historyTapes[i].obj.position.y -= step
   }
-  const lift = glide(tape.obj, front, 1, 0, 0.162)
+  const lift = glide(tape.obj, front, tapeScale, 0, 0.162)
   await animate(404, (t) => {
     lift(t)
     door.rotation.x = clamp((t - 0.8) * 5) * 1.43
   })
   sound('load', video.muted)
-  await animate(216, glide(tape.obj, inside, 1))
+  await animate(216, glide(tape.obj, inside, tapeScale))
   tape.obj.visible = false
   door.rotation.x = 0
-  sound('static', video.muted)
   setPhase('looking')
-  display('SEARCH', 'Eject to cancel')
-  lastTick = -1
+  updateSearch = deck3d.search(current.question, touch.matches ? 'TAP TV TO EJECT' : 'ESC TO EJECT')
+  nextSearchFrame = 0
   const error = await result
   if (id !== operation) return
   if (error) {
@@ -443,10 +498,9 @@ async function submit(index = -1) {
   }
   setPhase('tuning')
   display('PLAY', 'SP')
+  const z = zoom
   await animate(296, (t) => {
-    zoom = ease(t)
-    uniforms.time.value = performance.now() / 1000
-    uniforms.noise.value = reduced.matches ? 0 : 0.72 * (1 - t)
+    zoom = scale(z, 1, ease(t))
   })
   await play()
 }
@@ -461,9 +515,8 @@ async function eject(keep) {
   URL.revokeObjectURL(video.src)
   video.removeAttribute('src')
   video.load()
-  spill.intensity = 0.44
+  spill.intensity = 0.26
   uniforms.playing.value = false
-  uniforms.noise.value = 0
   display('EJECT')
   const z = zoom
   const recorded = keep && !replay
@@ -483,25 +536,26 @@ async function eject(keep) {
     for (let i = 0; i < target; i++) historyTapes[i].obj.position.y -= step
   }
   tape.obj.visible = true
-  pose(tape.obj, inside, 1)
+  pose(tape.obj, inside, tapeScale)
   door.rotation.x = 1.43
   sound('eject', video.muted)
-  const out = glide(tape.obj, front, 1)
+  const out = glide(tape.obj, front, tapeScale)
   await animate(236, (t) => {
     zoom = z * (1 - ease(t))
     out(t)
   })
   door.rotation.x = 0
-  // Return each played tape to the top of the stack.
-  const dst = historyTapes[target]?.obj.position ?? rest
-  await animate(346, glide(tape.obj, dst, target < 0 ? restScale : 0.716, 0, 0.166, -0.065))
+  // Lift the tape over the stack when it returns to the front of the table.
+  const dst = historyTapes[target]?.obj.position ?? home
+  const arc = dst === home ? 0.3 : 0.166
+  await animate(346, glide(tape.obj, dst, tapeScale, 0, arc, -0.065))
   sound('drop', video.muted)
   if (target >= 0) {
     showPile()
     tape.mark(input.value, null, recordings.length + 1)
     restPose()
-    tape.obj.position.z += 0.24
-    await animate(172, glide(tape.obj, rest, restScale))
+    tape.obj.position.z -= 0.08
+    await animate(172, glide(tape.obj, home, tapeScale))
   }
   idle()
   if (failedToSave) notify('Browser storage unavailable. Tapes will last until reload.')
@@ -521,7 +575,7 @@ function pick(e) {
   const x = e.clientX / w,
     y = e.clientY / h
   ray.setFromCamera(new T.Vector2(x * 2 - 1, 1 - y * 2), camera)
-  const targets = [deck3d.tv, deck3d.vcr, lamp]
+  const targets = [deck3d.tv, deck3d.vcr]
   if (remote.visible) targets.push(remote)
   if (tape.obj.visible) targets.push(tape.obj)
   for (const t of historyTapes) if (t.obj.visible) targets.push(t.obj)
@@ -533,10 +587,56 @@ function pick(e) {
 tape.obj.userData.action = 'write'
 historyTapes.forEach((t, i) => (t.obj.userData.action = 'tape' + i))
 
+function faceTV() {
+  const fromYaw = yaw
+  const fromPitch = pitch
+  animate(420, (t) => {
+    yaw = fromYaw * (1 - ease(t))
+    pitch = fromPitch * (1 - ease(t))
+    backToTV.hidden = t === 1
+  })
+}
+
+backToTV.onclick = faceTV
+canvas.onpointerdown = (e) => {
+  if (!e.isPrimary || e.button !== 0) return
+  dragged = false
+  if (phase !== 'idle') return
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY }
+  canvas.setPointerCapture(e.pointerId)
+}
+canvas.onlostpointercapture = (e) => {
+  if (drag?.id !== e.pointerId) return
+  drag = null
+  if (dragged) {
+    canvas.style.cursor = ''
+    dirty = true
+  }
+}
 canvas.onpointermove = (e) => {
-  if (e.pointerType !== 'mouse') return
+  if (drag?.id === e.pointerId) {
+    const dx = e.clientX - drag.x
+    const dy = e.clientY - drag.y
+    if (!dragged) {
+      if (Math.hypot(dx, dy) < 5) return
+      dragged = true
+      selected = -1
+      notify()
+      canvas.style.cursor = 'grabbing'
+    }
+    activeTween = null
+    drag.x = e.clientX
+    drag.y = e.clientY
+    const speed = 1.6 / Math.min(w, h)
+    yaw = T.MathUtils.euclideanModulo(yaw + dx * speed + Math.PI, 2 * Math.PI) - Math.PI
+    pitch = T.MathUtils.clamp(pitch + dy * speed, -Math.PI / 2, Math.PI / 2)
+    backToTV.hidden = !yaw && !pitch
+    dirty = true
+    return
+  }
+  if (e.pointerType !== 'mouse' || phase === 'entering') return
   const action = pick(e)
-  canvas.style.cursor = action === 'write' ? 'text' : action ? 'pointer' : 'default'
+  canvas.style.cursor = action === 'write' ? 'text' : action ? 'pointer' : ''
   const i = action?.startsWith('tape') ? Number(action.slice(-1)) : -1
   if (i !== selected && ['archive', 'idle'].includes(phase)) {
     selected = i
@@ -551,10 +651,11 @@ canvas.onpointerleave = () => {
   if (selected !== -1) notify()
   selected = -1
 }
+enter.onclick = takeSeat
 canvas.onclick = (e) => {
+  if (dragged || phase === 'entering') return
   enable()
   const action = pick(e)
-  if (action === 'lamp' && phase === 'idle') return toggleLamp()
   if (action === 'sound' && phase !== 'archive') return toggleSound()
   if (phase === 'playing') return pause()
   if (phase === 'paused') return play()
@@ -583,18 +684,10 @@ input.onbeforeinput = (e) => {
 input.onselectionchange = updateText
 document.querySelector('#browse').onclick = () => archive()
 soundButton.onclick = toggleSound
-lights.onclick = toggleLamp
 document.querySelector('#ask').onclick = write
 document.querySelector('#help').onclick = () => guide.showModal()
 guide.onclick = (e) => {
   if (e.target === guide) guide.close()
-}
-function toggleLamp() {
-  const on = lights.getAttribute('aria-pressed') !== 'true'
-  lights.setAttribute('aria-pressed', String(on))
-  lights.querySelector('span').textContent = on ? 'Lamp on' : 'Lamp off'
-  light(on)
-  dirty = true
 }
 document.onpaste = (e) => {
   if (phase !== 'idle' || guide.open) return
@@ -608,7 +701,11 @@ document.onpaste = (e) => {
 document.onkeydown = (e) => {
   if (guide.open) return
   if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return
-  if (e.key === 'Escape') return stop()
+  if (phase === 'entrance' && ['Enter', ' '].includes(e.key)) {
+    e.preventDefault()
+    return takeSeat()
+  }
+  if (e.key === 'Escape') return backToTV.hidden ? stop() : faceTV()
   if (e.target.tagName === 'BUTTON' && ['Enter', ' '].includes(e.key)) return
   if (phase === 'idle' && e.key === 'ArrowUp') return archive()
   if (phase === 'idle' && e.key.length === 1) {
@@ -635,10 +732,15 @@ video.onended = () => {
 window.onresize = resize
 window.visualViewport?.addEventListener('resize', resize)
 setInterval(() => {
+  if (phase === 'entrance' || zoom) return
   deck3d.tick()
   dirty = true
 }, 10000)
+setPhase('entrance')
 resize()
-idle()
+tape.mark('', null, recordings.length + 1)
+display('')
+render(performance.now())
+if (touch.matches) enter.querySelector('span').textContent = 'Tap to enter'
+enter.hidden = false
 loading.remove()
-requestAnimationFrame(render)

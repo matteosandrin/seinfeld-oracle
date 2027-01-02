@@ -1,12 +1,14 @@
 import * as T from 'three'
-import { group, black, vinyl, finish, box, cylinder, wire, paint, panel, shadow } from './model.js'
-import { trinitron } from './trinitron.js'
+import { group, black, vinyl, finish, box, cylinder, paint, panel } from './model.js'
+import { screen, trinitron } from './trinitron.js'
+import { drawSearch, scrubber } from './scrub.js'
 
-export const slot = new T.Vector3(0.38, 0.731, -1.831)
+export const slot = new T.Vector3(screen.x - 0.0913, 0.2075 + 0.0615 * 0.83, 0.234)
 export const oracleTitle = 'Seinfeld Oracle'
 
-function logo(ctx) {
+export function logo(ctx) {
   ctx.save()
+  ctx.textAlign = 'center'
   ctx.translate(400, 268)
   ctx.beginPath()
   ctx.ellipse(0, 0, 292, 147, -0.15, 0, Math.PI * 2)
@@ -77,14 +79,17 @@ function decal(g, text, x, y, z, w, h, font) {
 function glass(video) {
   const osd = paint(800, 600, () => {})
   const ctx = osd.image.getContext('2d')
+  let lastCaption
   const clip = new T.VideoTexture(video)
   clip.colorSpace = T.SRGBColorSpace
   const uniforms = {
     title: { value: osd },
     movie: { value: clip },
+    preview: { value: paint(320, 480, () => {}) },
+    searching: { value: false },
+    hasPreview: { value: false },
     playing: { value: false },
     aspect: { value: 1 },
-    noise: { value: 0 },
     time: { value: 0 },
   }
   const material = new T.ShaderMaterial({
@@ -96,19 +101,35 @@ function glass(video) {
         gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
       }`,
     fragmentShader: `
-      uniform sampler2D title, movie;
-      uniform float time, noise, aspect;
-      uniform bool playing;
+      uniform sampler2D title, movie, preview;
+      uniform float time, aspect;
+      uniform bool playing, searching, hasPreview;
       varying vec2 vUv;
       float rand(vec2 p){return fract(sin(dot(p,vec2(31.57,74.25)))*3741.271);}
+      vec3 fastForward(vec2 uv){
+        // The video heads read different fields on each side of a tracking band.
+        float field=floor(time*24.);
+        float row=floor(uv.y*420.);
+        float drift=time*1.06+.04*sin(time*3.);
+        float head=sin((uv.y*2.35+drift)*3.14159);
+        float skew=rand(vec2(row,field))-.5;
+        float band=1.-smoothstep(.01,.21+.10*skew,abs(head));
+        float x=uv.x+.0018*sin(uv.y*23.+time*9.)+band*(.034+skew*.12);
+        float y=clamp(uv.y+.004*sign(head)+skew*.013*band,.003,.997);
+        vec2 pos=vec2(x,(y+step(0.,head))*.5);
+        vec3 shot=texture2D(preview,pos).rgb;
+        float luma=dot(shot,vec3(.299,.587,.114));
+        vec3 bleed=texture2D(preview,pos-vec2(.008+.018*band,0.)).rgb;
+        vec3 chroma=bleed-vec3(dot(bleed,vec3(.299,.587,.114)));
+        vec3 picture=vec3(luma)+chroma*(.76-.65*band);
+        float streak=sin(uv.x*(33.+44.*skew)+skew*135.)*.5+.5;
+        return max(vec3(0.),picture)*.74+band*(.018+.46*streak*streak);
+      }
       void main(){
         vec2 p=vUv*2.-1.;
         float r=dot(p,p);
         vec2 q=abs(p);
         vec2 uv=vUv;
-        float sweep=fract(uv.y+time*1.8);
-        float shift=rand(vec2(floor(uv.y*186.),floor(time*24.)));
-        uv.x+=(shift-.5)*noise*(.04+.23*step(.84,sweep));
         vec3 color;
         if(playing){
           vec2 coord=(uv-.5)*vec2(max(1.,1./aspect),max(1.,aspect))+.5;
@@ -116,68 +137,72 @@ function glass(video) {
           if(any(lessThan(coord,vec2(0.)))||any(greaterThan(coord,vec2(1.))))color=vec3(.002);
         }else{
           color=vec3(.006,.052,.35)*(1.42-.68*r);
-          vec4 ink=texture2D(title,uv);
-          ink.r=mix(ink.r,texture2D(title,uv+vec2(.003,0.)).r,.42);
-          color=mix(color,ink.rgb*.91,ink.a);
+          if(searching && hasPreview)color=fastForward(uv);
         }
-        float snow=rand(floor(uv*vec2(560.,330.))+floor(time*30.));
-        color=mix(color,vec3(.012+.46*snow*snow),noise*(.52+.45*step(.84,sweep)));
-        float line=sin(uv.y*803.);
+        vec4 ink=texture2D(title,uv);
+        ink.r=mix(ink.r,texture2D(title,uv+vec2(.003,0.)).r,.42);
+        color=mix(color,ink.rgb*.91,ink.a);
+        float line=sin(uv.y*803.)*(1.-smoothstep(1.5,3.14,fwidth(uv.y)*803.));
         color*=1.+(playing?.045:.245)*line;
-        color*=1.+(playing?0.:.048)*sin(uv.x*1570.);
+        color*=1.+(playing?0.:.048)*sin(uv.x*1570.)*(1.-smoothstep(1.5,3.14,fwidth(uv.x)*1570.));
         color*=1.-.38*smoothstep(.94,1.,q.x);
         color*=1.-.46*smoothstep(.92,1.,q.y);
         vec2 win=uv+vec2(-.015*p.y*p.y,.015*p.x*p.x);
         float reflection=smoothstep(.49,.73,win.x)*(1.-smoothstep(.8,1.,win.x))*smoothstep(.63,.99,win.y);
         color+=vec3(.13,.22,.39)*reflection*(playing?.025:.25);
-        color+=vec3(.003,.004,.011)+vec3(playing?.0015:.009)*snow;
+        color+=vec3(.003,.004,.011);
+        if(!searching)color+=vec3(playing?.0015:.009)*rand(floor(uv*vec2(560.,330.)));
         gl_FragColor=vec4(color,1.);
         #include <colorspace_fragment>
       }`,
   })
   function display(head, sub = '') {
+    lastCaption = undefined
+    uniforms.searching.value = false
     titles(ctx, head, sub)
     osd.needsUpdate = true
   }
-  return { material, display, uniforms }
-}
-
-function rack(scene) {
-  const stand = group(scene, 0.49, 0, -2.05)
-  const lacquer = finish(0x24212b, 58, 0x655666)
-  const edge = finish(0x464451, 44, 0x8c8992)
-  for (const y of [0.783, 0.655]) {
-    box(stand, lacquer, 0, y, 0, 0.892, 0.029, 0.518, 0.007)
-    box(stand, black, 0, y - 0.01, 0.258, 0.88, 0.003, 0.003)
-    box(stand, edge, 0, y + 0.007, 0.259, 0.88, 0.0016, 0.001)
-  }
-  box(stand, black, 0, 0.49, -0.223, 0.098, 0.55, 0.016)
-  for (const s of [-1, 1]) {
-    for (const t of [-1, 1]) {
-      const x = s * 0.401,
-        z = t * 0.195
-      cylinder(stand, lacquer, x, 0.46, z, 0.026, 0.616)
-      for (const y of [0.631, 0.68, 0.758]) cylinder(stand, edge, x, y, z, 0.028, 0.015)
+  function caption(cues = []) {
+    const time = video.currentTime
+    const cue = cues.find(({ start, end }) => start <= time && time < end) ?? null
+    if (lastCaption === cue) return
+    lastCaption = cue
+    ctx.clearRect(0, 0, 800, 600)
+    if (cue) {
+      ctx.save()
+      ctx.font = '36px VCR, monospace'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      cue.lines.forEach((line, i) => {
+        const text = line.toUpperCase()
+        const width = Math.min(680, ctx.measureText(text).width) + 22
+        const y = 516 - (cue.lines.length - 1 - i) * 42
+        ctx.fillStyle = '#030308'
+        ctx.fillRect(400 - width / 2, y - 21, width, 43)
+        ctx.fillStyle = '#fffef6'
+        ctx.fillText(text, 400, y, 680)
+      })
+      ctx.restore()
     }
-    wire(
-      stand,
-      black,
-      [
-        [s * 0.18, 0.68, -0.15],
-        [s * 0.152, 0.52, -0.13],
-        [s * 0.078, 0.17, -0.26],
-      ],
-      0.005,
-    )
+    osd.needsUpdate = true
   }
-  shadow(stand, 0, 0.157, 0, 0.91, 0.56)
-  shadow(stand, 0, 0.6695, 0.04, 0.66, 0.297)
+  function search(question, hint) {
+    uniforms.searching.value = true
+    drawSearch(ctx, question, hint)
+    osd.needsUpdate = true
+    const scrub = scrubber(uniforms.preview.value)
+    return (time, reduced) => {
+      uniforms.time.value = reduced ? 0 : time
+      uniforms.hasPreview.value = !reduced && scrub(time)
+    }
+  }
+  return { material, display, search, caption, uniforms }
 }
 
 // Sony SLV Hi-Fi transport. Use millimeters relative to the tape path.
 function recorder(scene) {
   const vcr = group(scene, slot.x, slot.y, slot.z)
-  vcr.scale.setScalar(0.001)
+  vcr.scale.setScalar(0.00083)
   const trim = finish(0x36353e, 42, 0x655760)
   const button = finish(0x55535b, 46, 0x908489)
   const satin = finish(0x24232b, 28, 0x443d45)
@@ -185,12 +210,12 @@ function recorder(scene) {
   for (const x of [-135, 365]) for (const z of [-265, -40]) cylinder(vcr, black, x, -56, z, 22, 11)
 
   // Leave a full-depth slot behind the hinged dust cover.
-  box(vcr, vinyl, 110, -6, -221, 642, 93, 186, 6)
-  box(vcr, black, 110, -6, -126, 638, 86, 6)
-  box(vcr, satin, -168, -6, -62, 87, 93, 124, 4)
-  box(vcr, satin, 277, -6, -62, 308, 93, 124, 4)
-  box(vcr, satin, 0, 32, -62, 252, 17, 124, 2)
-  box(vcr, satin, 0, -38, -62, 252, 29, 124, 2)
+  box(vcr, vinyl, 110, -6, -236, 642, 93, 156, 6)
+  box(vcr, black, 110, -6, -155, 638, 86, 6)
+  box(vcr, satin, -168, -6, -76, 87, 93, 152, 4)
+  box(vcr, satin, 277, -6, -76, 308, 93, 152, 4)
+  box(vcr, satin, 0, 32, -76, 252, 17, 152, 2)
+  box(vcr, satin, 0, -38, -76, 252, 29, 152, 2)
   box(vcr, trim, 110, 40, -151, 643, 6, 302, 3)
   box(vcr, black, 110, -28, 0, 634, 1.6, 2)
   box(vcr, trim, 110, -48, 0, 634, 2, 2)
@@ -288,13 +313,12 @@ function recorder(scene) {
 }
 
 export function deck(scene, video) {
-  const { material, display, uniforms } = glass(video)
+  const { material, display, search, caption, uniforms } = glass(video)
   const tv = trinitron(scene, material)
 
-  rack(scene)
   const { vcr, door, tick } = recorder(scene)
   tick()
   tv.userData.action = 'screen'
   vcr.userData.action = 'screen'
-  return { display, uniforms, door, tick, tv, vcr }
+  return { display, search, caption, uniforms, door, tick, tv, vcr }
 }

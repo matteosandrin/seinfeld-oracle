@@ -38,8 +38,6 @@ export function sound(type, muted) {
     burst(end, 0.11, 246, 0.44)
     burst(end + 0.012, 0.062, 1280, 0.14)
     burst(end + 0.036, 0.04, 2550, 0.066)
-  } else if (type === 'static') {
-    burst(0, 0.22, 4800, 0.036, 0.6, 0.018)
   } else {
     burst(0, 0.096, 310, 0.28)
     burst(0.01, 0.047, 1200, 0.097)

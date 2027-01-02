@@ -15,6 +15,7 @@ export function lens(renderer, camera) {
     depth: { value: target.depthTexture },
     near: { value: camera.near },
     far: { value: camera.far },
+    approach: { value: 0 },
     capture: { value: 0 },
     zoom: { value: 0 },
   }
@@ -31,33 +32,37 @@ export function lens(renderer, camera) {
     fragmentShader: `
       varying vec2 st;
       uniform sampler2D frame, depth;
-      uniform float near, far, capture, zoom;
+      uniform float near, far, approach, capture, zoom;
 
       void main(){
         float z = texture2D(depth,st).x;
         float d = near*far/(far-z*(far-near));
-        float lod = smoothstep(2.5,4.35,d)*1.22;
+        float lod = smoothstep(4.5,7.,d)*mix(.05,.48,approach);
         lod += capture*smoothstep(.46,1.,d)*1.32;
         vec3 col = textureLod(frame,st,lod).rgb;
         vec3 light = .45*textureLod(frame,st,3.).rgb
                    + .33*textureLod(frame,st,4.5).rgb
                    + .22*textureLod(frame,st,6.).rgb;
         float strength = 1. - .89*zoom;
-        col += light * (vec3(.18,.14,.12)+.30*smoothstep(.26,.87,light))*strength;
+        col += light * (vec3(.13,.105,.095)+.23*smoothstep(.26,.87,light))*strength;
         vec2 p = st * 2. - 1.;
-        col *= 1. - .33*dot(p,p)*strength;
+        col *= 1. - .27*dot(p,p)*strength;
         col = linearToOutputTexel(vec4(col,1.)).rgb;
         vec3 printColor = col * vec3(1.01,.986,.943) + vec3(.047,.038,.044)*(1.-col);
         float grain = fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5;
-        gl_FragColor = vec4(mix(col, printColor + .035*grain,strength),1.);
+        gl_FragColor = vec4(mix(col, printColor + .023*grain,strength),1.);
       }`,
   })
   const screen = new T.Mesh(new T.PlaneGeometry(2, 2), material)
   screen.frustumCulled = false
-  return (scene, zoom, closeUp) => {
+  return (scene, zoom, approach, closeUp, turning) => {
     renderer.getDrawingBufferSize(size)
-    target.setSize(size.x, size.y)
+    // Limit the pixel count while the camera moves.
+    const moving = turning || (approach > 0 && approach < 1)
+    const scale = moving ? Math.min(1, Math.sqrt(864000 / (size.x * size.y))) : 1
+    target.setSize(Math.round(size.x * scale), Math.round(size.y * scale))
     uniforms.zoom.value = zoom
+    uniforms.approach.value = approach
     uniforms.capture.value = closeUp ? 1 : 0
     renderer.setRenderTarget(target)
     renderer.render(scene, camera)
