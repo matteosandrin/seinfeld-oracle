@@ -4,6 +4,7 @@ import { tableY } from './apartment.js'
 
 // The TV stand is the origin. All tapes have the same size on the table and in the deck.
 export const tapeScale = 0.91
+export const spineDepth = 0.0586
 export const step = 0.027 * tapeScale
 export const home = new T.Vector3(0, tableY + step / 2, 1.18)
 export const stack = new T.Vector3(-0.02, tableY + step / 2, 0.966)
@@ -261,7 +262,7 @@ export function cassette(scene) {
     paint(640, 66, () => {}),
     0,
     0,
-    0.0586,
+    spineDepth,
     0.189,
     0.021,
   )

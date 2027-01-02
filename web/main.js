@@ -6,7 +6,7 @@ import * as T from 'three'
 import { apartment } from './apartment.js'
 import { screen, screenWidth } from './trinitron.js'
 import { slot, deck, logo, oracleTitle } from './deck.js'
-import { home, stack, tapeScale, step, cassette } from './tape.js'
+import { home, stack, tapeScale, step, spineDepth, cassette } from './tape.js'
 
 const main = document.querySelector('main')
 const enter = document.querySelector('#enter')
@@ -52,11 +52,16 @@ const deck3d = deck(scene, video)
 const tape = cassette(scene)
 
 const { display, uniforms, door } = deck3d
-const historyTapes = Array.from({ length: 3 }, () => cassette(scene))
+const stackAngles = [-0.065, 0.043, -0.024]
+const maxColumns = 3
+const maxRows = 5
+const historyTapes = []
 const recordings = read()
 recordings.forEach((record, i) => {
   record.number ??= recordings.length - i
 })
+// Restore recording order for libraries that moved replayed tapes to the top.
+recordings.sort((a, b) => b.number - a.number)
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 const touch = matchMedia('(pointer: coarse)')
 // Shift the frame down to include the table and keep the TV face square.
@@ -75,6 +80,7 @@ let phase = 'entrance',
   operation
 let w,
   h,
+  pageSize,
   frustum,
   closeFrustum,
   handDepth,
@@ -134,8 +140,8 @@ function pose(obj, pos, size, tilt = 0, angle = 0) {
 }
 
 function stackPose(t, i) {
-  pose(t.obj, stack, tapeScale, 0, [-0.065, 0.043, -0.024][i])
-  const count = Math.min(historyTapes.length, recordings.length - page)
+  pose(t.obj, stack, tapeScale, 0, stackAngles[i])
+  const count = Math.min(stackAngles.length, recordings.length)
   t.obj.position.y += step * (count - 1 - i)
 }
 
@@ -143,21 +149,62 @@ function inHand(depth, y) {
   return new T.Vector3(0, y - viewDrop * depth, -depth).add(eye)
 }
 
-function showPile() {
+function showTapes(start, limit) {
+  const count = Math.min(limit, recordings.length - start)
+  while (historyTapes.length < count) {
+    const t = cassette(scene)
+    t.obj.userData.action = { tape: historyTapes.length }
+    historyTapes.push(t)
+  }
   historyTapes.forEach((t, i) => {
-    const rec = recordings[page + i]
-    t.obj.visible = !!rec
-    if (!rec) return
+    t.obj.visible = i < count
+    if (!t.obj.visible) return
+    const rec = recordings[start + i]
     t.mark(rec.question, null, rec.number)
-    if (phase === 'archive') {
-      const d = handDepth
-      const size = Math.min(1.18, (((frustum * d * w) / h) * 0.692) / 0.21)
-      const row = Math.max(size * 0.034, 0.085 * frustum * d)
-      const mid = w / h < 0.85 ? 0.616 : 0.56
-      const center = inHand(d, (0.5 - mid) * frustum * d + (1 - i) * row)
-      pose(t.obj, center, size, -Math.atan(viewDrop + (mid - 0.5) * frustum))
-    } else stackPose(t, i)
   })
+  dirty = true
+  return historyTapes.slice(0, count)
+}
+
+function showPile(exclude = -1) {
+  const pile = showTapes(0, stackAngles.length)
+  pile.forEach(stackPose)
+  if (!pile[exclude]) return
+  pile[exclude].obj.visible = false
+  for (let i = 0; i < exclude; i++) pile[i].obj.position.y -= step
+}
+
+function arrangeArchive(duration = 0, opening = false) {
+  const count = Math.min(pageSize, recordings.length - page)
+  if (!count) return
+  const columns = Math.min(pageSize / maxRows, Math.ceil(count / (w > h ? 3 : maxRows)))
+  const rows = Math.ceil(count / columns)
+  const height = frustum * handDepth
+  const width = height * Math.min(0.45, (w / h) * Math.min(0.6, 0.76 / columns))
+  const size = width / 0.21
+  const spacing = Math.max(width * 0.24, height * 0.055)
+  // Curve the rows around a horizontal axis behind the middle spine.
+  const middle = inHand(handDepth, 0)
+  const radius = (middle.z - screen.z) * 0.42
+  const outward = eye.clone().sub(middle).normalize()
+  const arcCenter = middle.clone().addScaledVector(outward, -radius)
+  const up = new T.Vector3(0, outward.z, -outward.y)
+  const moves = []
+  for (let i = 0; i < count; i++) {
+    const { obj } = historyTapes[i]
+    const row = Math.floor(i / columns)
+    const across = Math.min(columns, count - row * columns)
+    const x = ((i % columns) - (across - 1) / 2) * width * 1.18
+    const y = ((rows - 1) / 2 - row) * spacing
+    const rowNormal = outward.clone().multiplyScalar(radius).addScaledVector(up, y).normalize()
+    const tilt = -Math.atan2(rowNormal.y, rowNormal.z)
+    const center = arcCenter.clone().addScaledVector(rowNormal, radius - size * spineDepth)
+    center.x += x
+    if (i === selected) center.lerp(eye, 0.09)
+    if (duration) moves.push(glide(obj, center, size, tilt, opening ? 0.024 : 0))
+    else pose(obj, center, size, tilt)
+  }
+  if (duration) animate(duration, (t) => moves.forEach((move) => move(t)))
   dirty = true
 }
 
@@ -174,6 +221,9 @@ function holdPose() {
 function resize() {
   w = innerWidth
   h = innerHeight
+  const previousSize = pageSize
+  const columns = touch.matches || w <= 650 ? 1 : Math.min(maxColumns, Math.floor(w / 250))
+  pageSize = maxRows * columns
   renderer.shadowMap.needsUpdate = true
   const ar = w / h
   // Widen the room view and keep the tape labels and TV close-ups at their original size.
@@ -187,7 +237,11 @@ function resize() {
   holdScale = Math.min(1.23, (ar * frustum * d * 0.876) / 0.21)
   renderer.setPixelRatio(Math.min(2, devicePixelRatio, Math.sqrt(2700000 / (w * h))))
   renderer.setSize(w, h, false)
-  if (!activeTween || phase === 'idle') {
+  if (phase === 'archive') {
+    activeTween = null
+    if (pageSize !== previousSize) archive(page - (page % pageSize))
+    else arrangeArchive()
+  } else if (!activeTween || phase === 'idle') {
     if (phase === 'idle' || phase === 'entrance') restPose()
     if (phase === 'writing') holdPose()
     showPile()
@@ -311,12 +365,16 @@ function showTitle() {
   display(oracleTitle, touch.matches ? 'Tap the label' : 'Type a question')
 }
 
+function nextTapeNumber() {
+  return (recordings[0]?.number ?? 0) + 1
+}
+
 function idle() {
   activeTween = null
   setPhase('idle')
   page = 0
   restPose()
-  tape.mark(input.value, null, recordings.length + 1)
+  tape.mark(input.value, null, nextTapeNumber())
   showPile()
   showTitle()
 }
@@ -339,7 +397,7 @@ function write() {
 
 function updateText() {
   if (phase !== 'writing') return
-  tape.mark(input.value, input.selectionStart, recordings.length + 1)
+  tape.mark(input.value, input.selectionStart, nextTapeNumber())
   dirty = true
 }
 
@@ -350,19 +408,11 @@ function archive(start = 0) {
   page = start
   setPhase('archive')
   tape.obj.visible = false
-  showPile()
-  if (opening) {
-    const moves = historyTapes.map((t, i) => {
-      const dest = t.obj.position.clone()
-      const size = t.obj.scale.x
-      const tilt = t.obj.rotation.x
-      stackPose(t, i)
-      return glide(t.obj, dest, size, tilt, 0.024)
-    })
-    animate(204, (t) => moves.forEach((move) => move(t)))
-  }
+  const tapes = showTapes(page, pageSize)
+  if (opening) tapes.forEach((t, i) => stackPose(t, i % stackAngles.length))
+  arrangeArchive(opening ? 204 : 0, opening)
   display('TAPE LIBRARY', 'Pick a tape')
-  for (const [i, entry] of recordings.slice(page, page + 3).entries()) {
+  for (const [i, entry] of recordings.slice(page, page + pageSize).entries()) {
     const b = document.createElement('button')
     b.textContent = 'Play ' + entry.question
     b.onclick = () => submit(i)
@@ -370,9 +420,9 @@ function archive(start = 0) {
     document.querySelector('#choices').append(b)
   }
   const items = []
-  if (page > 0) items.push(['Newer', () => archive(page - 3)])
+  if (page > 0) items.push(['Newer', () => archive(page - pageSize)])
   items.push(['Back', idle])
-  if (page + 3 < recordings.length) items.push(['Older', () => archive(page + 3)])
+  if (page + pageSize < recordings.length) items.push(['Older', () => archive(page + pageSize)])
   buttons(items)
   notify()
 }
@@ -454,12 +504,11 @@ async function submit(index = -1) {
   replay = index >= 0
   current = replay
     ? recordings[page + index]
-    : { question: input.value.trim(), number: recordings.length + 1 }
+    : { question: input.value.trim(), number: nextTapeNumber() }
   if (replay) {
     const previous = historyTapes[index].obj
     tape.obj.visible = true
     pose(tape.obj, previous.position, previous.scale.x, previous.rotation.x, previous.rotation.y)
-    previous.visible = false
   }
   tape.mark(current.question, null, current.number)
   setPhase('inserting')
@@ -471,10 +520,7 @@ async function submit(index = -1) {
     (err) => err,
   )
   display('LOAD', 'SP')
-  if (replay) {
-    historyTapes.forEach(stackPose)
-    for (let i = 0; i < index; i++) historyTapes[i].obj.position.y -= step
-  }
+  if (replay) showPile(page + index)
   const lift = glide(tape.obj, front, tapeScale, 0, 0.162)
   await animate(404, (t) => {
     lift(t)
@@ -519,22 +565,14 @@ async function eject(keep) {
   uniforms.playing.value = false
   display('EJECT')
   const z = zoom
-  const recorded = keep && !replay
-  if (recorded) {
+  if (keep && !replay) {
     recordings.unshift(current)
     input.value = ''
-  } else if (keep && replay) {
-    recordings.splice(recordings.indexOf(current), 1)
-    recordings.unshift(current)
   }
   const failedToSave = keep && !save(recordings)
   const target = recordings.indexOf(current)
   page = 0
-  showPile()
-  if (target >= 0 && target < 3) {
-    historyTapes[target].obj.visible = false
-    for (let i = 0; i < target; i++) historyTapes[i].obj.position.y -= step
-  }
+  showPile(target)
   tape.obj.visible = true
   pose(tape.obj, inside, tapeScale)
   door.rotation.x = 1.43
@@ -546,13 +584,13 @@ async function eject(keep) {
   })
   door.rotation.x = 0
   // Lift the tape over the stack when it returns to the front of the table.
-  const dst = historyTapes[target]?.obj.position ?? home
+  const dst = target >= stackAngles.length ? stack : historyTapes[target]?.obj.position ?? home
   const arc = dst === home ? 0.3 : 0.166
-  await animate(346, glide(tape.obj, dst, tapeScale, 0, arc, -0.065))
+  await animate(346, glide(tape.obj, dst, tapeScale, 0, arc, stackAngles[target] ?? stackAngles[0]))
   sound('drop', video.muted)
   if (target >= 0) {
     showPile()
-    tape.mark(input.value, null, recordings.length + 1)
+    tape.mark(input.value, null, nextTapeNumber())
     restPose()
     tape.obj.position.z -= 0.08
     await animate(172, glide(tape.obj, home, tapeScale))
@@ -585,7 +623,6 @@ function pick(e) {
   return node?.userData.action
 }
 tape.obj.userData.action = 'write'
-historyTapes.forEach((t, i) => (t.obj.userData.action = 'tape' + i))
 
 function faceTV() {
   const fromYaw = yaw
@@ -637,9 +674,10 @@ canvas.onpointermove = (e) => {
   if (e.pointerType !== 'mouse' || phase === 'entering') return
   const action = pick(e)
   canvas.style.cursor = action === 'write' ? 'text' : action ? 'pointer' : ''
-  const i = action?.startsWith('tape') ? Number(action.slice(-1)) : -1
+  const i = action?.tape ?? -1
   if (i !== selected && ['archive', 'idle'].includes(phase)) {
     selected = i
+    if (phase === 'archive') arrangeArchive(140)
     if (i >= 0) {
       const rec = recordings[page + i]
       notify(phase === 'archive' ? rec.question + '  ·  ' + rec.hit.episode : 'Browse tapes', 0)
@@ -648,8 +686,10 @@ canvas.onpointermove = (e) => {
   if (phase === 'idle' && action === 'sound') notify(video.muted ? 'Unmute' : 'Mute', 750)
 }
 canvas.onpointerleave = () => {
-  if (selected !== -1) notify()
+  if (selected === -1) return
+  notify()
   selected = -1
+  if (phase === 'archive') arrangeArchive(140)
 }
 enter.onclick = takeSeat
 canvas.onclick = (e) => {
@@ -660,9 +700,9 @@ canvas.onclick = (e) => {
   if (phase === 'playing') return pause()
   if (phase === 'paused') return play()
   if (phase === 'looking' && (action === 'stop' || action === 'screen')) return stop()
-  if (action?.startsWith('tape') && phase !== 'writing') {
+  if (action?.tape !== undefined && phase !== 'writing') {
     if (phase === 'idle') archive()
-    else if (phase === 'archive') submit(Number(action.slice(-1)))
+    else if (phase === 'archive') submit(action.tape)
     return
   }
   if (phase === 'archive') return idle()
@@ -712,11 +752,12 @@ document.onkeydown = (e) => {
     write()
     return
   }
-  if (phase === 'archive' && e.key === 'ArrowLeft' && page > 0) return archive(page - 3)
-  if (phase === 'archive' && e.key === 'ArrowRight' && page + 3 < recordings.length) return archive(page + 3)
-  if (phase === 'archive' && /^[123]$/.test(e.key)) {
+  if (phase === 'archive' && e.key === 'ArrowLeft' && page > 0) return archive(page - pageSize)
+  if (phase === 'archive' && e.key === 'ArrowRight' && page + pageSize < recordings.length)
+    return archive(page + pageSize)
+  if (phase === 'archive' && /^[1-9]$/.test(e.key)) {
     const i = Number(e.key) - 1
-    if (recordings[page + i]) submit(i)
+    if (i < pageSize && recordings[page + i]) submit(i)
     return
   }
   if (e.key === 'Enter' || (e.key === ' ' && phase !== 'writing')) {
@@ -730,6 +771,7 @@ video.onended = () => {
   if (phase === 'playing') eject(true)
 }
 window.onresize = resize
+touch.addEventListener('change', resize)
 window.visualViewport?.addEventListener('resize', resize)
 setInterval(() => {
   if (phase === 'entrance' || zoom) return
@@ -738,7 +780,7 @@ setInterval(() => {
 }, 10000)
 setPhase('entrance')
 resize()
-tape.mark('', null, recordings.length + 1)
+tape.mark('', null, nextTapeNumber())
 display('')
 render(performance.now())
 if (touch.matches) enter.querySelector('span').textContent = 'Tap to enter'
