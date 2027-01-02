@@ -21,66 +21,19 @@ export function paint(w, h, draw) {
 
 export function grain(ctx, w, h, power) {
   const pixels = ctx.getImageData(0, 0, w, h)
-  for (let i = 0; i < pixels.data.length; i += 4) {
+  const data = pixels.data
+  for (let i = 0; i < data.length; i += 4) {
     const v = (Math.random() - 0.5) * power
-    for (let k = 0; k < 3; k++) pixels.data[i + k] += v
+    data[i] += v
+    data[i + 1] += v
+    data[i + 2] += v
   }
   ctx.putImageData(pixels, 0, 0)
 }
 
-function pine(c, w, h) {
-  // Each board has a set of knots with a center and a radius in pixels.
-  const knots = [
-    [[152, 82, 18], [678, 166, 16], [852, 205, 8], [1410, 103, 15]],
-    [[381, 376, 10], [1175, 305, 14], [1296, 458, 21]],
-    [[516, 574, 13], [570, 628, 6], [952, 592, 15], [1374, 711, 11]],
-  ]
-  const width = h / knots.length
-  const pixels = c.createImageData(w, h)
-  for (let y = 0; y < h; y++) {
-    const board = Math.floor(y / width)
-    const v = (y % width) - 112 + board * 17
-    for (let x = 0; x < w; x++) {
-      const u = x / width + board * 4
-      let offset = v + 7 * Math.sin(u + v * 0.012) + 2 * Math.sin(u * 3.1 - v * 0.017)
-      let knot = 0
-      for (const [cx, cy, r] of knots[board]) {
-        const dx = (x - cx) / r
-        const dy = (y - cy) / r
-        if (Math.abs(dx) > 10 || Math.abs(dy) > 5) continue
-        // Bend the grain around the knot and add rings inside it.
-        offset -= r * dy * Math.exp(-0.05 * dx * dx - 0.25 * dy * dy)
-        const warp = 0.12 * Math.sin(4 * dx + dy + r) + 0.05 * Math.sin(7 * dy - dx)
-        const d = Math.hypot(dx * 0.72 + dy * Math.sin(r) * 0.5, dy + warp)
-        knot += (31 * Math.sin(14 * d + dx) - 18) * Math.exp(-0.7 * d * d) - 116 * Math.exp(-6 * d * d)
-      }
-      const ring = Math.hypot(offset, 35 + 14 * Math.sin(u * 0.93)) + 0.5 * Math.sin(u * 4 + v * 0.34)
-      const pore = Math.sin(0.64 * ring + 1.4 * Math.sin(ring * 0.19))
-      const tint =
-        knot +
-        (board - 1) * 5 +
-        7 * Math.sin(ring * 0.11) +
-        4 * Math.sin(ring * 0.34) -
-        21 * Math.max(0, pore) ** 6 +
-        3 * Math.sin(3 * ring + u)
-      const i = (y * w + x) * 4
-      pixels.data[i] = 234 + tint
-      pixels.data[i + 1] = 168 + tint * 1.1
-      pixels.data[i + 2] = 103 + tint * 0.78
-      pixels.data[i + 3] = 255
-    }
-  }
-  c.putImageData(pixels, 0, 0)
-  c.fillStyle = '#763c1b88'
-  for (let y = width; y < h; y += width) c.fillRect(0, y, w, 1)
-}
-
-export function wood(floor = false) {
-  return paint(1536, 768, (c, w, h) => {
-    if (floor) {
-      c.fillStyle = '#99583a'
-      c.fillRect(0, 0, w, h)
-    } else pine(c, w, h)
+export function wood(pine) {
+  return paint(pine.width, pine.height, (c, w, h) => {
+    c.drawImage(pine, 0, 0)
     for (let i = 0; i < 5000; i++) {
       const x = Math.random() * w,
         y = Math.random() * h
@@ -91,16 +44,6 @@ export function wood(floor = false) {
       c.bezierCurveTo(x - 90, y + 4 * Math.sin(y / 40), x + 60, y - 7 * Math.sin(y / 50), x + 300, y)
       c.stroke()
     }
-    if (floor)
-      for (let i = 0; i < h; i += 48) {
-        c.fillStyle = '#15090288'
-        c.fillRect(0, i, w, 2)
-        for (let x = Math.random() * 390; x < w; x += 390) {
-          c.fillRect(x, i, 2, 48)
-          c.fillStyle = 'rgba(24,10,6,' + Math.random() * 0.19 + ')'
-          c.fillRect(x, i, 390, 48)
-        }
-      }
     grain(c, w, h, 30)
   })
 }

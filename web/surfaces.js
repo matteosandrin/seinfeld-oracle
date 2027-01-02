@@ -86,13 +86,16 @@ function magnet(name) {
   })
 }
 
-export async function surfaces(model, renderer) {
+export function loadTextures() {
   const loader = new T.TextureLoader()
-  const [covers, prints, photos, art] = await Promise.all(
-    ['magazines', 'prints', 'photos', 'living'].map((name) =>
+  return Promise.all(
+    ['magazines', 'prints', 'photos', 'living', 'pine'].map((name) =>
       loader.loadAsync(new URL('./' + name + '.webp', import.meta.url).href),
     ),
   )
+}
+
+export function surfaces(model, renderer, [covers, prints, photos, art, pine]) {
   const replacements = new Map()
   function atlas(source, prefix, labels) {
     for (const [i, label] of labels.entries()) {
@@ -108,7 +111,7 @@ export async function surfaces(model, renderer) {
   atlas(photos, 'Print | ', ['pier', 'landscape', 'photo', 'field'])
   const window = cityWindow()
   window.flipY = false
-  const veneer = wood(),
+  const veneer = wood(pine.image),
     fabric = cloth(false),
     pile = cloth(true)
   veneer.wrapS = veneer.wrapT = T.RepeatWrapping

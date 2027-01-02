@@ -37,7 +37,6 @@ try {
 const canvas = renderer.domElement
 canvas.setAttribute('aria-label', `${oracleTitle}. Type a question, or choose a previous tape.`)
 main.prepend(canvas)
-await Promise.all(['OSD', 'VCR', 'Marker', 'Broadcast'].map((font) => document.fonts.load('40px ' + font)))
 renderer.shadowMap.enabled = true
 renderer.shadowMap.autoUpdate = false
 renderer.shadowMap.type = T.PCFShadowMap
@@ -533,7 +532,10 @@ async function submit(index = -1) {
   setPhase('looking')
   updateSearch = deck3d.search(current.question, touch.matches ? 'TAP TV TO EJECT' : 'ESC TO EJECT')
   nextSearchFrame = 0
+  // Keep the question visible during the zoom and briefly after it, even for cached clips.
+  const intro = replay && new Promise((resolve) => setTimeout(resolve, 2000))
   const error = await result
+  if (intro && !error) await intro
   if (id !== operation) return
   if (error) {
     console.error(oracleTitle, error)

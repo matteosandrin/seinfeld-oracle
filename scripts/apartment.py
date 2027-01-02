@@ -262,6 +262,29 @@ def fit_cord(uv, cover, triangles, size):
     return center[section] + 0.0016 * normals, normals
 
 
+def prune_textures(model):
+    # Remove images that web/surfaces.js replaces before the first frame.
+    replaced = {
+        "Printed | auto", "Printed | sport", "Printed | journal", "Printed | road",
+        "Print | rally", "Print | game", "Print | jersey", "Print | map",
+        "Print | pier", "Print | landscape", "Print | photo", "Print | field",
+        "Print / Route 66", "Print / Skip Barber Racing School", "Print / Microwave pad", "Print / EWR",
+    }
+    textures, images = [], []
+    for material in model["materials"]:
+        pbr = material["pbrMetallicRoughness"]
+        name = material["name"]
+        if name in replaced or name.startswith("Print / Cereal"):
+            pbr.pop("baseColorTexture", None)
+        if "baseColorTexture" in pbr:
+            ref = pbr["baseColorTexture"]
+            texture = model["textures"][ref["index"]]
+            ref["index"] = len(textures)
+            textures.append(dict(texture, source=len(images)))
+            images.append(model["images"][texture["source"]])
+    model.update(textures=textures, images=images)
+
+
 def read_model():
     source = SOURCE.read_bytes()
     (size,) = struct.unpack_from("<I", source, 12)
@@ -506,6 +529,7 @@ def read_model():
         if part in {"Kitchen return", "Low panelling", "Rail", "Panelling seam"}:
             continue
         visit(root, Matrix.Identity(4), "Set")
+    prune_textures(model)
     images = [view(im["bufferView"]) for im in model["images"]]
     return model, images, anchors, batches, lintels
 
@@ -635,7 +659,7 @@ def build():
     header += b" " * (-len(header) % 4)
     glb = struct.pack("<4sIII4s", b"glTF", 2, 28 + len(header) + len(binary), len(header), b"JSON")
     glb += header + struct.pack("<I4s", len(binary), b"BIN\0") + binary
-    OUTPUT.write_bytes(gzip.compress(glb, compresslevel=6, mtime=0))
+    OUTPUT.write_bytes(gzip.compress(glb, compresslevel=9, mtime=0))
     print(len(nodes), "batches,", len(colors), "vertices,", OUTPUT.stat().st_size, "bytes")
 
 

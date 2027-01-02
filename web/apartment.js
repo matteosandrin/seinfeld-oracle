@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { GLTFLoader } from './vendor/GLTFLoader.js'
-import { surfaces } from './surfaces.js'
+import { loadTextures, surfaces } from './surfaces.js'
 import { livingWall, tableLamp } from './living.js'
 import { deskLamp, macintosh, swivelChair } from './workstation.js'
 import { studio } from './studio.js'
@@ -14,16 +14,23 @@ import { group, shadow, box, cylinder, turned, ring, mesh, finish, paint, ball }
 
 export const tableY = 0.39
 
-export async function apartment(scene, renderer) {
+async function loadModel() {
   const response = await fetch(new URL('./5A.glb.gz', import.meta.url))
   if (!response.ok) throw Error('Apartment model unavailable')
-  const data = await response.blob()
-  const compressed = new Uint8Array(await data.slice(0, 2).arrayBuffer())[0] === 0x1f
-  const bytes = compressed
-    ? await new Response(data.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
-    : await data.arrayBuffer()
-  const { scene: model } = await new GLTFLoader().parseAsync(bytes, '')
-  const { veneer, art } = await surfaces(model, renderer)
+  // Some servers set Content-Encoding and let the browser decompress the model.
+  const data = response.headers.get('Content-Encoding') === 'gzip'
+    ? response
+    : new Response(response.body.pipeThrough(new DecompressionStream('gzip')))
+  return new GLTFLoader().parseAsync(await data.arrayBuffer(), '')
+}
+
+export async function apartment(scene, renderer) {
+  const [{ scene: model }, textures] = await Promise.all([
+    loadModel(),
+    loadTextures(),
+    ...['OSD', 'VCR', 'Marker', 'Broadcast'].map((font) => document.fonts.load('40px ' + font)),
+  ])
+  const { veneer, art } = surfaces(model, renderer, textures)
 
   // Use the stand axes for playback. Keep all of 5A in metres.
   const matrix = (name) => new T.Matrix4().fromArray(model.userData.anchors[name])

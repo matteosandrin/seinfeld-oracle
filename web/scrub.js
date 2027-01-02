@@ -1,4 +1,4 @@
-// The server handles one request at a time. Load the frames before /ask starts.
+// Load the frames during the walk to the sofa.
 const sheets = new Map()
 
 export async function preloadPreviews() {

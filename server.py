@@ -2,18 +2,19 @@
 # Small web UI to try the search modes and see the clips.
 # The supported modes are "library" and "answers". The others are deprecated.
 # Usage: .venv/bin/python server.py, then open http://localhost:8000 (or the port in PORT)
-# One request at a time. The indexes and models stay in memory.
+# Serve assets in parallel. Run one POST at a time with the shared indexes and models.
 # The server restarts when a .py file changes. Then the models load again.
 
 import contextlib
+import gzip
 import io
 import json
 import os
 import sys
 import time
-from http.server import HTTPServer, SimpleHTTPRequestHandler
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Thread
+from threading import Lock, Thread, current_thread
 
 import ask as cli
 import captions
@@ -33,9 +34,13 @@ class Stream(io.TextIOBase):
     # Send each stderr line to the page when it is written. Also keep it in the terminal.
     def __init__(self, send):
         self.send, self.buf = send, ""
+        self.owner = current_thread()
 
     def write(self, s):
         sys.__stderr__.write(s)
+        # Do not send logs from other requests to the /ask client.
+        if current_thread() is not self.owner:
+            return len(s)
         self.buf += s
         *lines, self.buf = self.buf.split("\n")
         for line in lines:
@@ -68,7 +73,7 @@ def find(req, send):
 
 
 class Handler(SimpleHTTPRequestHandler):
-    # Chrome opens spare connections that send nothing. Without a limit, one blocks the server.
+    post_lock = Lock()
     timeout = 3  # seconds
 
     def __init__(self, *a, **kw):
@@ -95,13 +100,38 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_error(404)
         if not file.is_file():
             return self.send_error(404)
+        if file.suffix == ".js":
+            return self.javascript(file)
         super().do_GET()
+
+    def javascript(self, file):
+        modified = self.date_time_string(file.stat().st_mtime)
+        if self.headers.get("If-Modified-Since") == modified:
+            self.send_response(304)
+            self.send_header("Vary", "Accept-Encoding")
+            self.end_headers()
+            return
+        body = file.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/javascript")
+        self.send_header("Vary", "Accept-Encoding")
+        self.send_header("Last-Modified", modified)
+        if "gzip" in (s.strip() for s in self.headers.get("Accept-Encoding", "").split(",")):
+            body = gzip.compress(body, compresslevel=4, mtime=0)
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def do_POST(self):
         # Reply with one JSON object on each line. /ask sends its log lines first.
         if self.path not in ("/ask", "/clip", "/captions", "/search", "/pair", "/vote"):
             return self.send_error(404)
         req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        with self.post_lock:
+            self.reply(req)
+
+    def reply(self, req):
         self.send_response(200)
         self.send_header("Content-Type", "application/x-ndjson")
         self.end_headers()
@@ -135,11 +165,11 @@ def mtimes():
     return {p: p.stat().st_mtime_ns for p in ROOT.glob("*.py")}
 
 
-class ReloadServer(HTTPServer):
+class ReloadServer(ThreadingHTTPServer):
+    daemon_threads = False
     seen = mtimes()
 
     def service_actions(self):
-        # serve_forever calls this between requests, so a restart does not stop a request.
         try:
             now = mtimes()
             if now == self.seen:
@@ -152,6 +182,7 @@ class ReloadServer(HTTPServer):
             print(f"no reload: {e}", file=sys.stderr)
             return
         print("source changed, restarting", file=sys.stderr)
+        self.server_close()  # Wait for active requests before restart.
         sys.stdout.flush()
         os.execv(sys.executable, [sys.executable, *sys.argv])
 
